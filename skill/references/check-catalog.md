@@ -93,7 +93,7 @@ These controls appear in the frameworks above but are not evaluated by `run_chec
 
 ## Severity scale
 
-`Critical` > `High` > `Medium` > `Low` > `Informational`. Used to order the "Key Findings" section of the report, to compute the findings summary's `by_severity` breakdown in `run_checks.py`, and to decide the audit result.
+`Critical` > `High` > `Medium` > `Low` > `Informational`. Used to order the "Key Findings" section of the report (the findings that block a pass), to compute the findings summary's `by_severity` breakdown in `run_checks.py`, and to decide the audit result.
 
 No check is Informational by default. A finding becomes Informational in two cases: a region-level control or AWS-created default that fails outside the declared operating regions (an advisory, see ⁶), and a **Low** finding with no control in the audited framework (`default_vpc_exists` under SOC 2 or ISO 27001, for example). An unmapped finding at Medium or above keeps its severity, and the report labels it as outside the framework. Under CIS, for example, a public RDS snapshot is still Critical even though CIS doesn't cover RDS snapshots.
 
@@ -102,11 +102,13 @@ No check is Informational by default. A finding becomes Informational in two cas
 `run_checks.py` records an `audit_result` in the findings summary: **PASS** or **NOT PASSING**, the standard it applied, and every item that blocks a pass. Under the default standard an audit passes only when all of the following hold:
 
 - **Critical, High and Medium findings are remediated.** They must pass in the collected data. A risk-accepted (`accepted_findings`) finding at these severities still blocks.
-- **Low findings are remediated or risk-accepted** through `accepted_findings`.
+- **Low findings are remediated or risk-accepted** through `accepted_findings`. With `- Below-Threshold Findings: Communicate` in `engagement-info.md`, open findings below the threshold don't block instead: they're communicated to management, and an accepted one is still recorded as accepted.
 - **Every applicable check was evaluated completely.** A check skipped for missing data, or incomplete because of a failed collection call, blocks a pass. A check skipped for another stated reason doesn't, such as `resources_outside_operating_regions` when no operating regions are declared.
 - **Informational findings never block.** They're communicated to management, together with the accepted Lows.
 
 A principal matched by `accepted_admin_principals` is an administrator by design, not a risk accepted in place of a fix, so it doesn't block a pass even though `iam_no_full_admin_policy` is High. It's still listed for management. A root sign-in documented in `root_break_glass_events` is treated the same way: emergency use is what root is kept for, so a `root_not_used_routinely` finding accepted that way doesn't block, and it's listed for management to confirm the use was authorized.
+
+The report's Key Findings section lists exactly these blocking items, grouped by severity and check with the reason each blocks, and the remediation tracker marks each resource's row `Blocks pass` with a `Blocking reason`.
 
 To change the standard, set `- Pass Criteria: <severity>` in `engagement-info.md`. It names the lowest severity that must be remediated: `Critical`, `High`, `Medium` (the default) or `Low`. Findings below it must be remediated or risk-accepted. With `High`, an accepted Medium no longer blocks; with `Low`, nothing can be accepted.
 

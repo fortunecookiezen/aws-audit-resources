@@ -502,7 +502,10 @@ def criteria_text(ar):
     must = ar["must_remediate"]
     text = f"{', '.join(must[:-1]) + ' and ' + must[-1] if len(must) > 1 else must[0]} findings must be remediated"
     lower = [s for s in ("Critical", "High", "Medium", "Low") if s not in must]
-    if lower:
+    if lower and ar.get("below_threshold") == "communicate":
+        text += (f" and verified by retest; {' and '.join(lower)} findings don't affect the result, and open ones "
+                 "are communicated to management")
+    elif lower:
         text += f" and verified by retest; {' and '.join(lower)} findings must be remediated or risk-accepted"
     else:
         text += " and verified by retest"
@@ -562,6 +565,11 @@ def management_matters(ctx):
         "expected_admins": [f for f in findings if kind(f) == "expected_admin_principal"],
         "break_glass": [f for f in findings if kind(f) == "documented_break_glass"],
         "informational": [f for f in findings if f["severity"] == "Informational" and f["status"] == "fail"],
+        # Open findings below the threshold, when the engagement's
+        # Below-Threshold Findings setting is Communicate.
+        "open_below": [f for f in findings if f["status"] == "fail" and f["severity"] not in must
+                       and f["severity"] != "Informational"
+                       and (ctx["summary"].get("audit_result") or {}).get("below_threshold") == "communicate"],
     }
 
 
@@ -597,6 +605,16 @@ def add_management_tables(doc, m):
                   [tuple(shorten_hashes(str((f.get("acceptance") or {}).get(k, ""))) for k in
                          ("signed_in_at", "performed_by", "reason", "approved_by", "approved_date", "evidence"))
                    for f in m["break_glass"]], [0.9, 0.9, 2.0, 0.9, 0.7, 1.1], font_size=7)
+    if m["open_below"]:
+        doc.add_heading("Open findings below the pass threshold", level=2)
+        doc.add_paragraph("The engagement's pass standard lets these stand open: they don't affect the result, "
+                          "and management is told about them instead. Each resource is a row in the remediation "
+                          "tracker.")
+        add_table(doc, ["Finding", "Severity", "Count", "Resources"],
+                  [(fs[0]["title"], fs[0]["severity"], len(fs), name_list([str(f["resource"]) for f in fs], 5))
+                   for fs in sorted(group_by_check(m["open_below"]).values(),
+                                    key=lambda fs: (severity_key(fs[0]["severity"]), fs[0]["check_id"]))],
+                  [2.0, 0.7, 0.5, 3.3], font_size=8)
     if m["informational"]:
         doc.add_heading("Informational findings", level=2)
         doc.add_paragraph("Advisories outside the operating regions, and Low findings with no control in the "
@@ -660,7 +678,63 @@ def build_management_letter(ctx, out_path):
     doc.save(out_path)
 
 
+BLOCKING_REASON_TEXT = {
+    "open": "Open; must be remediated at this severity",
+    "open, not remediated or risk-accepted": "Open; must be remediated or risk-accepted",
+    "risk-accepted, but must be remediated at this severity": "Risk-accepted, but must be remediated at this severity",
+}
+
+
+def blocking_reason_text(reason):
+    return BLOCKING_REASON_TEXT.get(reason, reason[:1].upper() + reason[1:])
+
+
 def build_key_findings(doc, ctx):
+    """What prevents a pass: the audit result's blocking items, grouped by
+    severity and check, with the reason and a few resources. The
+    remediation tracker has every resource. Falls back to Critical and High
+    failures for a findings file without an audit result."""
+    ar = ctx["summary"].get("audit_result")
+    if not ar:
+        return build_key_findings_by_severity(doc, ctx)
+    doc.add_heading("2. Key Findings", level=1)
+    if not ar["blocking"]:
+        doc.add_paragraph(f"Nothing prevents a pass under the agreed standard: {criteria_text(ar)}")
+        return
+    by_key = {(f["check_id"], str(f["resource"])): f for f in ctx["findings"]}
+    findings_blocking = [b for b in ar["blocking"] if b["severity"]]
+    checks_blocking = [b for b in ar["blocking"] if not b["severity"]]
+    doc.add_paragraph(
+        f"These are the findings that prevent a pass: {len(findings_blocking)} finding(s)"
+        + (f" and {len(checks_blocking)} check(s) not fully evaluated" if checks_blocking else "")
+        + f". Pass standard: {criteria_text(ar)} Findings are grouped by check, with up to five resources named; "
+        f"every resource is a row in the remediation tracker ({ctx['tracker_name']}) with Blocks pass = Yes."
+    )
+    groups = {}
+    for b in findings_blocking:
+        groups.setdefault((b["severity"], b["reason"], b["check_id"]), []).append(b)
+    for sev in ("Critical", "High", "Medium", "Low"):
+        keys = sorted((k for k in groups if k[0] == sev), key=lambda k: (k[1], k[2]))
+        if not keys:
+            continue
+        doc.add_heading(f"{sev} ({sum(len(groups[k]) for k in keys)})", level=2)
+        rows = []
+        for k in keys:
+            bs = groups[k]
+            f0 = by_key.get((k[2], str(bs[0]["resource"]))) or {}
+            title = f0.get("title", k[2])
+            refs = refs_text(f0, ctx["framework"]) if f0 else ""
+            rows.append((f"{title} ({refs})" if refs else title, blocking_reason_text(k[1]), len(bs),
+                         name_list([str(b["resource"]) for b in bs], 5)))
+        add_table(doc, ["Finding", "Why it blocks", "Count", "Resources"], rows, [2.1, 1.4, 0.5, 2.5], font_size=8)
+    if checks_blocking:
+        doc.add_heading("Checks not fully evaluated", level=2)
+        add_table(doc, ["Check", "Why it blocks"],
+                  [(b["check_id"], blocking_reason_text(b["reason"])) for b in checks_blocking], [2.5, 4.0],
+                  font_size=8)
+
+
+def build_key_findings_by_severity(doc, ctx):
     doc.add_heading("2. Key Findings", level=1)
     key = [f for f in ctx["findings"] if f["status"] == "fail" and f["severity"] in ("Critical", "High")]
     if not key:

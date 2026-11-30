@@ -40,7 +40,7 @@ from datetime import datetime, timezone
 REGION_CHECK = "resources_outside_operating_regions"
 
 MACHINE_COLUMNS = [
-    "Tracker ID", "Tracker status", "Blocks pass", "Check ID", "Title", "Area", "Severity", "Advisory",
+    "Tracker ID", "Tracker status", "Blocks pass", "Blocking reason", "Check ID", "Title", "Area", "Severity", "Advisory",
     "Finding status", "Region", "Resource", "Evidence", "Remediation", "Control",
     "First seen", "Last seen", "Last verified by",
 ]
@@ -57,6 +57,15 @@ def tracker_id(check_id, resource):
     return f"F-{digest}"
 
 
+# Why a finding blocks a pass, from the audit result's reason. Matches
+# build_report.py's Key Findings wording.
+BLOCKING_REASON_TEXT = {
+    "open": "Open; must be remediated at this severity",
+    "open, not remediated or risk-accepted": "Open; must be remediated or risk-accepted",
+    "risk-accepted, but must be remediated at this severity": "Risk-accepted, but must be remediated at this severity",
+}
+
+
 def _control(refs):
     return "; ".join(f"{k}: {v}" if len(refs) > 1 else str(v) for k, v in (refs or {}).items() if v)
 
@@ -68,7 +77,9 @@ def current_rows(result, findings_name):
     verified_by = f"{findings_name} (collected {seen})"
     rows = {}
     ar = s.get("audit_result")
-    blocking = {(b["check_id"], b["resource"]) for b in (ar or {}).get("blocking", [])}
+    blocking = {(b["check_id"], b["resource"]): b["reason"] for b in (ar or {}).get("blocking", [])}
+    must = (ar or {}).get("must_remediate") or []
+    communicate_below = (ar or {}).get("below_threshold") == "communicate"
 
     def add(f, resource, evidence, extra=None):
         row = {
@@ -77,6 +88,7 @@ def current_rows(result, findings_name):
                                "Informational" if f["severity"] == "Informational" else "Open"),
             # Blank for findings from before the tool computed an audit result.
             "Blocks pass": "" if ar is None else ("Yes" if (f["check_id"], f["resource"]) in blocking else "No"),
+            "Blocking reason": BLOCKING_REASON_TEXT.get(blocking.get((f["check_id"], f["resource"])), ""),
             "Check ID": f["check_id"],
             "Title": f["title"],
             "Area": f["area"],
@@ -101,6 +113,8 @@ def current_rows(result, findings_name):
             row["Disposition"] = "Risk accepted (exceptions.json)"
         elif f["severity"] == "Informational":
             row["Disposition"] = "Informational; communicated to management"
+        elif communicate_below and f["status"] == "fail" and f["severity"] not in must:
+            row["Disposition"] = "Below the pass threshold; communicated to management"
         row.update(extra or {})
         rows[row["Tracker ID"]] = row
 
@@ -164,6 +178,8 @@ def merge(rows, previous, result, findings_name):
                 row["Last verified by"] = verified_by
         if "audit_result" in s:
             row["Blocks pass"] = "Yes" if row["Tracker status"] == "Not re-verified" else "No"
+            row["Blocking reason"] = ("Not re-verified: the check's data was incomplete in this run"
+                                      if row["Blocks pass"] == "Yes" else "")
         rows[pid] = row
     return rows
 

@@ -22,6 +22,7 @@ before filling the file in.*
 - Report Variant Note:
 - Operating Regions:
 - Pass Criteria:
+- Below-Threshold Findings:
 - Auditor Name:
 - Auditor Title:
 - Auditor Organization:
@@ -55,6 +56,14 @@ before filling the file in.*
   Agree it with the client at kickoff, and don't change it once findings
   exist. `run_checks.py` reads it, and the report and management letter
   state the result against it (see `check-catalog.md`, "Audit result").*
+- *`Below-Threshold Findings` says what an open finding below the `Pass
+  Criteria` threshold does to the result: `Remediate or accept` (blank
+  means this, the default) blocks a pass until each one is remediated or
+  risk-accepted; `Communicate` lets them stand open, without blocking, and
+  lists them for management in the report and management letter. Agree it
+  with the client at kickoff together with `Pass Criteria`, and don't
+  change it once findings exist. With `Pass Criteria: Low` nothing is below
+  the threshold, so it has no effect.*
 - *`Auditor Name/Title/Organization/Contact` identify who performed the
   audit and produced the report - printed as a "Prepared By" block on the
   cover page. `Auditor Contact` is email and/or phone, whichever the auditor
