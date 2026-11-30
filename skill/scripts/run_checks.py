@@ -1996,14 +1996,56 @@ def _finding_region(resource, explicit, lookup):
     return lookup.get(res) or lookup.get(res.split(" ", 1)[0])
 
 
+CLOUDFRONT_WAF_LOG_REGION = "us-east-1"
+
+
+def _cloudfront_waf_log_groups(snap):
+    """{log group name: [web ACL name, ...]} for this account's us-east-1 log
+    groups that a CloudFront-scope WAF web ACL logs to. CloudFront is global,
+    and AWS accepts a CloudWatch Logs destination for its web ACLs only in
+    us-east-1, so such a group has to be there whatever the operating
+    regions. The status comes from the collected logging configuration, not
+    from the group's aws-waf-logs- name, which any group can carry. Empty
+    when the snapshot has no wafv2 section (collected before it existed) or
+    the call failed, so nothing is left out."""
+    configs = (snap.get("wafv2") or {}).get("cloudfront_logging") or []
+    account_id = snap.get("account_id")
+    groups = {}
+    for c in configs:
+        for dest in c.get("log_destinations") or []:
+            # arn:aws:logs:us-east-1:<account>:log-group:<name>[:*]
+            parts = dest.split(":")
+            if (len(parts) >= 7 and parts[2] == "logs" and parts[3] == CLOUDFRONT_WAF_LOG_REGION
+                    and parts[4] == account_id and parts[5] == "log-group"):
+                groups.setdefault(parts[6], []).append(c.get("web_acl_name") or c.get("web_acl_arn"))
+    return groups
+
+
+def _required_outside(snap):
+    """{region: [label, ...]} of resources AWS requires in that region for a
+    global service, which _region_inventory leaves out. So far only log
+    groups that CloudFront WAF web ACLs log to."""
+    waf = _cloudfront_waf_log_groups(snap)
+    out = {}
+    for g in (snap.get("logs") or {}).get("log_groups") or []:
+        if g.get("region") == CLOUDFRONT_WAF_LOG_REGION and g.get("name") in waf:
+            acls = ", ".join(sorted(set(waf[g["name"]])))
+            out.setdefault(g["region"], []).append(
+                f"log group {g['name']} (logging destination for CloudFront WAF web ACL {acls})")
+    return out
+
+
 def _region_inventory(snap):
     """{region: [label, ...]} of resources a person created (AWS defaults
     excluded), or None when the snapshot has none of the sections it's built
     from. AWS-managed KMS keys and service-owned secrets are already excluded
-    or flagged by the collector."""
+    or flagged by the collector. A log group that a CloudFront WAF web ACL
+    logs to is left out too: AWS requires it in us-east-1 (see
+    _required_outside)."""
     if not any(s in snap for s in INVENTORY_SECTIONS):
         return None
     inv = {}
+    waf_log_groups = _cloudfront_waf_log_groups(snap)
 
     def add(region, label):
         if region:
@@ -2046,6 +2088,8 @@ def _region_inventory(snap):
     for v in (snap.get("ebs") or {}).get("volumes") or []:
         add(v.get("region"), f"EBS volume {v.get('volume_id')}")
     for g in (snap.get("logs") or {}).get("log_groups") or []:
+        if g.get("region") == CLOUDFRONT_WAF_LOG_REGION and g.get("name") in waf_log_groups:
+            continue
         add(g.get("region"), f"log group {g.get('name')}")
     for b in (snap.get("s3") or {}).get("buckets") or []:
         add(b.get("region"), f"S3 bucket {b.get('name')}")
@@ -2168,13 +2212,18 @@ def check_resources_outside_operating_regions(snap, operating, findings, invento
         if _is_exposure(f) and f.get("region"):
             exposed.setdefault(f["region"], []).append(f"{f['resource']} ({EXPOSURE_CHECKS[f['check_id']]})")
     regions = sorted((set(snap.get("regions") or []) | set(inventory)) - set(operating))
+    required = _required_outside(snap)
     results = []
     for region in regions:
         items = inventory.get(region) or []
+        note = ""
+        if required.get(region):
+            note = (" Not counted, because AWS requires them in this region for a global service: "
+                    + "; ".join(required[region]) + ".")
         if not items:
             results.append({"resource": region, "region": region, "status": "pass",
                             "evidence": "No resources found apart from AWS defaults (default VPC and security "
-                                        "group, AWS-managed keys)."})
+                                        "group, AWS-managed keys)." + note})
             continue
         kinds = {}
         for label in items:
@@ -2188,6 +2237,7 @@ def check_resources_outside_operating_regions(snap, operating, findings, invento
                        "remediation tracker)." if len(items) > len(shown) else "."))
         if exposed.get(region):
             evidence += " Internet-exposed: " + "; ".join(exposed[region]) + "."
+        evidence += note
         results.append({"resource": region, "region": region, "status": "fail",
                         "severity": "High" if exposed.get(region) else "Medium", "evidence": evidence,
                         "resources": _out_of_region_resources(region, items, findings)})

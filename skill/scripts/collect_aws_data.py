@@ -6,7 +6,8 @@ Collects data for the six core audit areas (IAM, MFA, S3, CloudTrail/logging,
 Security Groups/VPC, root account), plus detection and monitoring services
 (GuardDuty, Security Hub, Inspector, IAM Access Analyzer, AWS Config,
 CloudWatch Logs), databases (RDS, DynamoDB, ElastiCache), encryption and
-secrets (KMS, Secrets Manager, EBS, SNS topic policies) and ECR, via boto3,
+secrets (KMS, Secrets Manager, EBS, SNS topic policies), ECR and the log
+destinations of CloudFront WAF web ACLs, via boto3,
 and writes a single JSON snapshot that scripts/run_checks.py can evaluate
 against a chosen compliance framework. Regional services are collected from
 the same regions as EC2/VPC (--regions or --all-regions).
@@ -59,6 +60,7 @@ Output schema (top level):
       "ebs": {"regions": [{"region", "encryption_by_default", "public_snapshot_ids", ...}], "volumes": [...]},
       "ecr": {"registries": [{"region", "scan_type", "rules"}], "repositories": [...]},
       "sns": {"topics": [{"region", "name", "kms_master_key_id", "public_policy"}]},
+      "wafv2": {"cloudfront_logging": [{"web_acl_arn", "web_acl_name", "log_destinations"}]},
       "collection_errors": [
         {"section": "ec2", "call": "describe_vpcs(us-east-1)",
          "operation": "describe_vpcs", "region": "us-east-1",
@@ -906,6 +908,45 @@ def collect_logs(session, regions):
     return out
 
 
+def collect_wafv2(session):
+    """Logging configurations of CloudFront-scope web ACLs. CloudFront is
+    global: its WAF API is served from us-east-1, and a CloudWatch Logs
+    destination for it must be a log group in us-east-1, whatever regions
+    the account operates in. run_checks.py uses this to recognize such a log
+    group as required there (see check_resources_outside_operating_regions).
+    cloudfront_logging is None when the call failed: unknown, not "none"."""
+    wafv2 = session.client("wafv2", region_name="us-east-1")
+
+    def fetch():
+        # No boto3 paginator for this operation; it pages with NextMarker.
+        items, marker = [], None
+        while True:
+            kwargs = {"Scope": "CLOUDFRONT", "Limit": 100}
+            if marker:
+                kwargs["NextMarker"] = marker
+            page = wafv2.list_logging_configurations(**kwargs)
+            batch = page.get("LoggingConfigurations", [])
+            items.extend(batch)
+            marker = page.get("NextMarker")
+            if not marker or not batch:
+                return items
+
+    configs = _try(fetch, default=[], failed=None,
+                   label="wafv2.list_logging_configurations(us-east-1)", region="us-east-1")
+    if configs is None:
+        return {"cloudfront_logging": None}
+    out = {"cloudfront_logging": []}
+    for c in configs:
+        arn = c.get("ResourceArn") or ""
+        parts = arn.split("/")  # arn:aws:wafv2:us-east-1:<account>:global/webacl/<name>/<id>
+        out["cloudfront_logging"].append({
+            "web_acl_arn": arn,
+            "web_acl_name": parts[2] if len(parts) >= 4 else None,
+            "log_destinations": c.get("LogDestinationConfigs") or [],
+        })
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Data stores, keys and secrets
 # ---------------------------------------------------------------------------
@@ -1278,6 +1319,7 @@ def main():
         ("ebs", "EBS", lambda: collect_ebs(session, regions)),
         ("ecr", "ECR", lambda: collect_ecr(session, regions)),
         ("sns", "SNS", lambda: collect_sns(session, regions)),
+        ("wafv2", "WAF (CloudFront web ACL logging)", lambda: collect_wafv2(session)),
     ):
         print(f"Collecting {label}...", file=sys.stderr)
         CURRENT_SECTION = section
