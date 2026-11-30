@@ -400,7 +400,7 @@ def build_cover(doc, ctx):
         if label == "Report Status":
             run.font.color.rgb = RGBColor.from_string(DRAFT_FILL if status == "DRAFT" else FINAL_FILL)
         if label == "Audit Result":
-            run.font.color.rgb = RGBColor.from_string(PASS_FILL if value == "PASS" else NOT_PASSING_FILL)
+            run.font.color.rgb = RGBColor.from_string(result_fill(value))
     for row in table.rows:
         row.cells[0].width, row.cells[1].width = Inches(2.2), Inches(4.3)
     doc.add_paragraph()
@@ -494,7 +494,11 @@ def build_executive_summary(doc, ctx):
     add_table(doc, ["Measure", "Count"], rows, [3.5, 1.5], font_size=10)
 
 
-PASS_FILL, NOT_PASSING_FILL = "2E7D32", "C00000"
+PASS_FILL, CONDITIONAL_FILL, NOT_PASSING_FILL = "2E7D32", "B26B00", "C00000"
+
+
+def result_fill(result):
+    return {"PASS": PASS_FILL, "PASS WITH CONDITIONS": CONDITIONAL_FILL}.get(result, NOT_PASSING_FILL)
 
 
 def criteria_text(ar):
@@ -509,8 +513,13 @@ def criteria_text(ar):
         text += f" and verified by retest; {' and '.join(lower)} findings must be remediated or risk-accepted"
     else:
         text += " and verified by retest"
-    return (text + "; every applicable check must be evaluated completely. Informational findings don't affect "
-            "the result and are communicated to management.")
+    text += ("; every applicable check must be evaluated completely. Informational findings don't affect "
+             "the result and are communicated to management.")
+    if ar.get("conditional_pass_allowed"):
+        text += (f" A {ar['remediate_threshold']} finding that is risk-accepted with an approved remediation plan, "
+                 "due within 180 days and not yet overdue, is a condition of the pass rather than a blocker; "
+                 "the result is then PASS WITH CONDITIONS.")
+    return text
 
 
 def add_audit_result(doc, ctx):
@@ -523,7 +532,7 @@ def add_audit_result(doc, ctx):
     p.add_run("Audit result: ").bold = True
     r = p.add_run(ar["result"])
     r.bold = True
-    r.font.color.rgb = RGBColor.from_string(PASS_FILL if ar["result"] == "PASS" else NOT_PASSING_FILL)
+    r.font.color.rgb = RGBColor.from_string(result_fill(ar["result"]))
     doc.add_paragraph(f"Pass standard: {criteria_text(ar)}")
     if ar["blocking"]:
         doc.add_paragraph("What stands between this account and a pass:")
@@ -533,6 +542,10 @@ def add_audit_result(doc, ctx):
                   [5.0, 1.0], font_size=9)
         doc.add_paragraph("Each open finding is a row in the remediation tracker; an unevaluated or incomplete "
                           "check needs the missing data collected and the checks run again.")
+    if ar.get("conditions"):
+        doc.add_paragraph(f"{len(ar['conditions'])} finding(s) are conditions of the pass, under remediation plans "
+                          f"due by {max(c['target_date'] for c in ar['conditions'])}. They are listed under Key "
+                          "Findings, Conditions of the pass, and in the management letter.")
     if ar.get("communicated_to_management"):
         doc.add_paragraph(f"{ar['communicated_to_management']} accepted or informational item(s) are listed under "
                           "Matters Communicated to Management and in the management letter.")
@@ -666,13 +679,19 @@ def build_management_letter(ctx, out_path):
         "root user, and informational findings. "
         "Accepted risks should be reviewed by the date shown."
     )
+    add_conditions(doc, ctx, ar)
     m = management_matters(ctx)
     if any(m.values()):
         add_management_tables(doc, m)
-    else:
+    elif not ar.get("conditions"):
         doc.add_paragraph("There are no accepted, by-design or informational items to report.")
     doc.add_heading("Acknowledgement", level=2)
-    doc.add_paragraph("I have read the matters above and acknowledge them on behalf of management.")
+    if ar.get("conditions"):
+        doc.add_paragraph("I have read the matters above and acknowledge them on behalf of management, and I "
+                          "commit to completing each remediation plan under Conditions of the pass by the date "
+                          "shown.")
+    else:
+        doc.add_paragraph("I have read the matters above and acknowledge them on behalf of management.")
     for label in ("Name", "Title", "Signature", "Date"):
         doc.add_paragraph(f"{label}: " + "_" * 40)
     doc.save(out_path)
@@ -699,7 +718,12 @@ def build_key_findings(doc, ctx):
         return build_key_findings_by_severity(doc, ctx)
     doc.add_heading("2. Key Findings", level=1)
     if not ar["blocking"]:
-        doc.add_paragraph(f"Nothing prevents a pass under the agreed standard: {criteria_text(ar)}")
+        if ar.get("conditions"):
+            doc.add_paragraph("No finding blocks a pass, but the pass is conditional on the remediation plans "
+                              f"below being completed by their due dates. Pass standard: {criteria_text(ar)}")
+        else:
+            doc.add_paragraph(f"Nothing prevents a pass under the agreed standard: {criteria_text(ar)}")
+        add_conditions(doc, ctx, ar)
         return
     by_key = {(f["check_id"], str(f["resource"])): f for f in ctx["findings"]}
     findings_blocking = [b for b in ar["blocking"] if b["severity"]]
@@ -732,6 +756,36 @@ def build_key_findings(doc, ctx):
         add_table(doc, ["Check", "Why it blocks"],
                   [(b["check_id"], blocking_reason_text(b["reason"])) for b in checks_blocking], [2.5, 4.0],
                   font_size=8)
+    add_conditions(doc, ctx, ar)
+
+
+def condition_groups(ar):
+    """The audit result's conditions grouped by check and plan."""
+    groups = {}
+    for c in ar.get("conditions") or []:
+        key = (c["check_id"], c["target_date"], c["owner"], c["ticket"], c["steps"], c["interim_controls"])
+        groups.setdefault(key, []).append(c)
+    return sorted(groups.values(), key=lambda cs: (cs[0]["target_date"], cs[0]["check_id"]))
+
+
+def add_conditions(doc, ctx, ar, heading_level=2):
+    """The conditions of a PASS WITH CONDITIONS: one row per plan."""
+    groups = condition_groups(ar)
+    if not groups:
+        return
+    titles = {f["check_id"]: f["title"] for f in ctx["findings"]}
+    doc.add_heading("Conditions of the pass", level=heading_level)
+    doc.add_paragraph(
+        "These findings are risk-accepted under approved remediation plans. They don't block a pass while their "
+        "plans are current; a plan past its due date blocks again. Each is closed by a retest showing the finding "
+        "remediated."
+    )
+    add_table(doc, ["Finding", "Resources", "Remediation plan", "Interim controls", "Owner / ticket", "Due"],
+              [(titles.get(cs[0]["check_id"], cs[0]["check_id"]),
+                name_list([str(c["resource"]) for c in cs], 5),
+                shorten_hashes(cs[0]["steps"]), shorten_hashes(cs[0]["interim_controls"]),
+                f"{cs[0]['owner']} / {cs[0]['ticket']}", cs[0]["target_date"]) for cs in groups],
+              [1.1, 1.1, 1.8, 1.3, 0.8, 0.7], font_size=7)
 
 
 def build_key_findings_by_severity(doc, ctx):

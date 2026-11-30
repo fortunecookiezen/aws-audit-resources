@@ -124,6 +124,14 @@ blank is treated as not answered.*
 | | | | | | | | |
 | | | | | | | | |
 
+*Optional, only where the engagement allows a conditional pass: for an
+accepted risk above that you plan to fix, give the plan below. Each plan
+must be due within 180 days of its approval.*
+
+| Finding / control area (as above) | Remediation steps | Interim controls until then | Owner | Ticket (or "none") | Target date (YYYY-MM-DD) | Approved by | Approval date (YYYY-MM-DD) |
+|---|---|---|---|---|---|---|---|
+| | | | | | | | |
+
 ## 5. Information Security Policy
 
 *Attach the organization's current, approved Information Security Policy

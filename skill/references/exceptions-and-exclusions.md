@@ -293,6 +293,35 @@ you don't need this block at all when the collector could confirm it itself.
     finding goes back to `"fail"` with an "acceptance expired" note. Expiry
     is judged against the snapshot's `collected_at`, so re-running the same
     snapshot always gives the same result.
+  - `remediation_plan` — optional: an approved, dated plan to fix what
+    this rule accepts. With `- Conditional Pass: Allowed` in
+    `engagement-info.md`, a matched finding at the Pass Criteria severity
+    (Medium by default; never Critical or High) whose plan isn't overdue
+    is a *condition* of the pass instead of a blocker, and the result is
+    PASS WITH CONDITIONS when nothing else blocks. All seven fields are
+    required: `target_date`, `owner`, `ticket` (write `none` if there
+    isn't one), `steps` (what will be done), `interim_controls` (what limits
+    the risk until then, described; no evidence file is needed),
+    `approved_by` and `approved_date`. `target_date` must be no more than
+    180 days after `approved_date` and no later than the rule's
+    `review_by`. A plan that fails any of this isn't applied, and a
+    `WARNING:` says why; the acceptance itself still is. Once the
+    snapshot's collection date is past `target_date`, the plan is overdue
+    and the finding blocks again ("remediation plan overdue"). Without the
+    engagement setting, a plan is recorded and shown but the finding still
+    blocks. Example:
+
+    ```json
+    "remediation_plan": {
+      "target_date": "2027-03-31",
+      "owner": "Jane Doe, Platform Lead",
+      "ticket": "OPS-1234",
+      "steps": "Upgrade to Redis 7.1; enable in-transit encryption in preferred mode; move clients to TLS; switch to required; restore into a new at-rest-encrypted group and cut over.",
+      "interim_controls": "No public endpoint; port 6379 allowed only from the app tier's security group.",
+      "approved_by": "John Roe, CTO",
+      "approved_date": "2026-12-05"
+    }
+    ```
 
   Only `"fail"` findings change; a `"pass"` is never touched, and severity
   and the original evidence are kept, with the acceptance appended. These
@@ -356,6 +385,7 @@ directory) becomes `exceptions.json`:
 | §4 each other accepted-risk row | One `accepted_findings` entry. The auditor fills in **Check ID** and the resource pattern from `findings.json` / `check-catalog.md`; Current state, then Compensating control or justification → `note` (e.g. "MFA Delete disabled; versioning enabled. Object Lock …"), after checking the stated state against `findings.json` — if a matched resource is in a worse state than described, leave it out of the rule; Owner / approver → `approved_by`; Approval date → `approved_date`; Review-by date → `review_by`. A row about a root or admin-policy finding belongs in §2 or §3 instead. A row with no review-by date, or for a risk nobody can explain, isn't transcribed — see "What not to accept." |
 | §1 regions you operate in | Not `exceptions.json`: copy to `Operating Regions` in `engagement-info.md`. |
 | §1 region-deny SCP = **Yes**, *and* the attached `describe-policy` / `list-targets-for-policy` output shows a deny on `aws:RequestedRegion` that covers this account | `region_deny_scp`: `attested: true`; `policy_id` from the output; `denied_regions` = `"all_non_operating"` when the policy allows only the operating regions, else the list it denies; `attested_by` and `attested_date` = who ran those commands and when; `note` citing the evidence file. A policy that exempts this account's OU, or allows more regions than the declared operating ones, is a question to send back, not an attestation. |
+| §4 remediation plan table (only when the engagement allows a conditional pass) | A `remediation_plan` block inside the matching `accepted_findings` rule, field for field. Check that the target date is within 180 days of approval and no later than the rule's `review_by`, and that the steps would actually fix the finding. A plan for a Critical or High finding isn't transcribed: those can't be conditions. |
 | §5 Information Security Policy, when the policy document is attached | `manual_rotation`: `policy` = title, version, `approved_date` (YYYY-MM-DD), `document` (its path under `evidence/policies/`) and its `sha256`; `max_age_days` = the general period, `access_key_max_age_days` = the access-key period, each only if the policy sets one (check the quoted section in the document itself); one `rules` entry per specific period, with `source` naming the section. A period that's only described in the response, not found in the policy, isn't transcribed. No attached policy means no `manual_rotation` block: secrets without automatic rotation then fail. |
 | §1 (other fields), §6, §7 (engagement info, contacts, sign-off) | Not transcribed. Contacts and dates belong in `engagement-info.md`; the sign-off stays in the saved response as the record of who approved the entries above. |
 

@@ -249,9 +249,19 @@ work has stopped. Do this once, when the engagement is actually done:
    the report back. The tracker's "Blocks pass" column shows exactly which
    rows stand in the way.
 
+   With a PASS WITH CONDITIONS result, the conditions (risk-accepted
+   findings under current remediation plans) are settled for this
+   purpose: the report can be finalized with them open. Each stays a
+   tracker row with `Blocks pass = Conditional` and its plan's owner and
+   due date until a later retest shows it remediated; then rebuild with
+   `--label retest-N` and a Report Variant Note such as "Retest N —
+   conditions closed", and reissue. A plan that passes its due date before
+   that blocks the result again.
+
    Send the management letter (`..._management-letter_<STATUS>.docx`,
    written beside the report) to the account/engagement owner. It lists the
-   accepted Lows, administrators by design and Informational findings. Get
+   conditions of a conditional pass, accepted Lows, administrators by design
+   and Informational findings. Get
    it signed, and file the signed copy in the engagement directory. Its
    Informational rows in the tracker have status "Informational" and need no
    closure.

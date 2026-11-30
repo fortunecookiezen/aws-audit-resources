@@ -905,6 +905,38 @@ def _validate_accepted_finding_rule(rule):
     return None
 
 
+# remediation_plan inside an accepted_findings rule: an approved, dated
+# plan to fix a risk-accepted finding. With "- Conditional Pass: Allowed" in
+# engagement-info.md, a finding at the Pass Criteria severity that carries a
+# current plan is a condition of the pass instead of a blocker.
+REMEDIATION_PLAN_FIELDS = ("target_date", "owner", "ticket", "steps", "interim_controls", "approved_by",
+                           "approved_date")
+REMEDIATION_PLAN_MAX_DAYS = 180
+
+
+def _validate_remediation_plan(plan, rule):
+    """Return a reason string if a rule's remediation_plan must not be
+    used, or None. The rule itself has already been validated."""
+    if not isinstance(plan, dict):
+        return "it must be an object"
+    missing = [f for f in REMEDIATION_PLAN_FIELDS if not str(plan.get(f) or "").strip()]
+    if missing:
+        return f"missing required field(s): {', '.join(missing)}"
+    approved, target = _parse_iso_date(plan["approved_date"]), _parse_iso_date(plan["target_date"])
+    if not approved:
+        return f"approved_date {plan['approved_date']!r} is not a YYYY-MM-DD date"
+    if not target:
+        return f"target_date {plan['target_date']!r} is not a YYYY-MM-DD date"
+    if target < approved:
+        return f"target_date {plan['target_date']} is before its approved_date {plan['approved_date']}"
+    if (target - approved).days > REMEDIATION_PLAN_MAX_DAYS:
+        return (f"target_date {plan['target_date']} is {(target - approved).days} days after approval; the limit "
+                f"is {REMEDIATION_PLAN_MAX_DAYS}")
+    if target > _parse_iso_date(rule["review_by"]):
+        return f"target_date {plan['target_date']} is after the acceptance's review_by {rule['review_by']}"
+    return None
+
+
 def _short_pattern(text, limit=80):
     """A resource pattern (or a message quoting one) cut to `limit`
     characters for a warning line; the full pattern is in the exceptions
@@ -929,7 +961,14 @@ def _apply_accepted_findings(findings, exceptions, snap):
         if reason:
             warnings.append(f"{label} not applied: {_short_pattern(reason, 300)}.")
             continue
-        usable.append((label, rule, _parse_iso_date(rule["review_by"]), f"accepted_findings[{i}]"))
+        plan = rule.get("remediation_plan")
+        if plan is not None:
+            plan_reason = _validate_remediation_plan(plan, rule)
+            if plan_reason:
+                warnings.append(f"{label} remediation_plan not applied (the acceptance still is): {plan_reason}.")
+                plan = None
+        usable.append((label, {**rule, "remediation_plan": plan}, _parse_iso_date(rule["review_by"]),
+                       f"accepted_findings[{i}]"))
 
     for label, rule, review_by, ref in usable:
         check_id, pattern = rule["check_id"], rule["resource"]
@@ -966,6 +1005,14 @@ def _apply_accepted_findings(findings, exceptions, snap):
             )
             f["acceptance"] = {"kind": "risk_accepted", "rule": ref,
                                **{k: rule[k] for k in ("note", "approved_by", "approved_date", "review_by")}}
+            plan = rule.get("remediation_plan")
+            if plan:
+                f["acceptance"]["remediation_plan"] = {k: plan[k] for k in REMEDIATION_PLAN_FIELDS}
+                f["evidence"] += (
+                    f" Remediation plan, due {plan['target_date']}: {plan['steps']} Owner {plan['owner']}; ticket "
+                    f"{plan['ticket']}. Interim controls: {plan['interim_controls']} (plan approved by "
+                    f"{plan['approved_by']} on {plan['approved_date']})."
+                )
         if expired:
             warnings.append(f"{label} expired on {rule['review_by']}; matching findings left as fail.")
     return warnings
@@ -2590,6 +2637,30 @@ def parse_below_threshold(path):
     return DEFAULT_BELOW_THRESHOLD, []
 
 
+def parse_conditional_pass(path):
+    """(allowed, warnings) from the "- Conditional Pass:" line in
+    engagement-info.md's Report Metadata: "Allowed" or "Not allowed" (blank
+    or absent means not allowed)."""
+    if not path or not os.path.exists(path):
+        return False, []
+    in_metadata = False
+    with open(path) as f:
+        for line in f:
+            s = line.strip()
+            if s.startswith("## "):
+                in_metadata = s[3:].strip().lower() == "report metadata"
+                continue
+            m = re.match(r"^-\s*Conditional Pass:\s*(.*)$", s, re.IGNORECASE) if in_metadata else None
+            if not m or not m.group(1).strip():
+                continue
+            value = re.sub(r"[^a-z ]", "", m.group(1).strip().lower()).strip()
+            if value in ("allowed", "not allowed"):
+                return value == "allowed", []
+            return False, [f"Conditional Pass {m.group(1).strip()!r} in {os.path.basename(path)} isn't 'Allowed' or "
+                           "'Not allowed'; treating it as not allowed."]
+    return False, []
+
+
 def _rate_unmapped(findings):
     """Mark findings with no control in the audited framework, and rate the
     Low ones Informational. Medium and above keep their severity: a public
@@ -2607,12 +2678,18 @@ def _rate_unmapped(findings):
 BY_DESIGN_KINDS = {"expected_admin_principal", "documented_break_glass"}
 
 
-def audit_result(findings, threshold, skipped, skipped_reasons, incomplete, below=DEFAULT_BELOW_THRESHOLD):
-    """PASS or NOT PASSING, with every finding or check that blocks a pass.
-    below is the Below-Threshold Findings mode: with "communicate", an open
-    finding below the threshold doesn't block, and is communicated."""
+def audit_result(findings, threshold, skipped, skipped_reasons, incomplete, below=DEFAULT_BELOW_THRESHOLD,
+                 conditional=False, as_of=None):
+    """PASS, PASS WITH CONDITIONS or NOT PASSING, with every finding or
+    check that blocks a pass and every condition. below is the
+    Below-Threshold Findings mode: with "communicate", an open finding below
+    the threshold doesn't block, and is communicated. conditional is the
+    engagement's Conditional Pass setting: when allowed, a risk-accepted
+    finding at the threshold severity whose remediation plan isn't overdue
+    on as_of (the collection date) is a condition, not a blocker."""
     must = SEVERITIES[:SEVERITIES.index(threshold) + 1]
     blocking = []
+    conditions = []
     for f in findings:
         sev, status = f["severity"], f["status"]
         if sev == "Informational" or status == "pass":
@@ -2624,6 +2701,21 @@ def audit_result(findings, threshold, skipped, skipped_reasons, incomplete, belo
             reason = "open" if sev in must else "open, not remediated or risk-accepted"
         elif status == "accepted" and sev in must and kind not in BY_DESIGN_KINDS:
             reason = "risk-accepted, but must be remediated at this severity"
+            plan = (f.get("acceptance") or {}).get("remediation_plan")
+            if plan:
+                due = _parse_iso_date(plan["target_date"])
+                if sev != threshold:
+                    reason = (f"risk-accepted with a remediation plan, but only {threshold} findings can be "
+                              "conditions of a pass")
+                elif as_of and due < as_of:
+                    reason = f"remediation plan overdue (due {plan['target_date']})"
+                elif not conditional:
+                    reason = ("risk-accepted with a remediation plan, but this engagement doesn't allow a "
+                              "conditional pass")
+                else:
+                    conditions.append({"check_id": f["check_id"], "resource": f["resource"], "severity": sev,
+                                       **{k: plan[k] for k in REMEDIATION_PLAN_FIELDS}})
+                    continue
         else:
             continue
         blocking.append({"check_id": f["check_id"], "resource": f["resource"], "severity": sev, "reason": reason})
@@ -2643,9 +2735,11 @@ def audit_result(findings, threshold, skipped, skipped_reasons, incomplete, belo
         or (f.get("acceptance") or {}).get("kind") in BY_DESIGN_KINDS
         or (below == "communicate" and f["status"] == "fail" and f["severity"] not in must))]
     return {
-        "result": "NOT PASSING" if blocking else "PASS",
+        "result": "NOT PASSING" if blocking else "PASS WITH CONDITIONS" if conditions else "PASS",
         "remediate_threshold": threshold,
         "below_threshold": below,
+        "conditional_pass_allowed": conditional,
+        "conditions": conditions,
         "must_remediate": must,
         "blocking_counts": counts,
         "blocking": blocking,
@@ -2845,7 +2939,8 @@ def _incomplete_checks(snapshot, check_ids, covered=None):
 
 
 def run(snapshot, framework, exceptions=None, base_dir=None, operating_regions=None,
-        remediate_threshold=DEFAULT_REMEDIATE_THRESHOLD, below_threshold=DEFAULT_BELOW_THRESHOLD):
+        remediate_threshold=DEFAULT_REMEDIATE_THRESHOLD, below_threshold=DEFAULT_BELOW_THRESHOLD,
+        conditional_pass=False):
     """base_dir is the exceptions file's directory; verified_values evidence
     paths are relative to it. operating_regions is the list declared in
     engagement-info.md (parse_operating_regions), or None."""
@@ -2974,7 +3069,7 @@ def run(snapshot, framework, exceptions=None, base_dir=None, operating_regions=N
         "region_warnings": region_warnings,
         "advisory_findings": sum(1 for f in findings if f.get("advisory")),
         "audit_result": audit_result(findings, remediate_threshold, checks_skipped, skipped_reasons, incomplete,
-                                     below_threshold),
+                                     below_threshold, conditional_pass, _reference_now(snapshot).date()),
         # False: the snapshot predates collection_errors, so a failed call
         # can't be told from an empty result.
         "collection_errors_recorded": "collection_errors" in snapshot,
@@ -3034,10 +3129,11 @@ def main():
     operating_regions, parse_warnings = parse_operating_regions(info_path)
     threshold, criteria_warnings = parse_pass_criteria(info_path)
     below, below_warnings = parse_below_threshold(info_path)
+    conditional, conditional_warnings = parse_conditional_pass(info_path)
 
     base_dir = os.path.dirname(os.path.abspath(args.exceptions)) if args.exceptions else None
-    result = run(snapshot, args.framework, exceptions, base_dir, operating_regions, threshold, below)
-    result["summary"]["region_warnings"] = (parse_warnings + criteria_warnings + below_warnings
+    result = run(snapshot, args.framework, exceptions, base_dir, operating_regions, threshold, below, conditional)
+    result["summary"]["region_warnings"] = (parse_warnings + criteria_warnings + below_warnings + conditional_warnings
                                             + result["summary"]["region_warnings"])
 
     with open(args.output, "w") as f:
@@ -3070,6 +3166,9 @@ def main():
           + (lower_rule if ar["remediate_threshold"] != "Low" else "") + ")"
           + (": " + "; ".join(f"{n} {k}" for k, n in sorted(ar["blocking_counts"].items())) if ar["blocking"] else "")
           + f". {ar['communicated_to_management']} item(s) to communicate to management.", file=sys.stderr)
+    if ar.get("conditions"):
+        print(f"Conditions of the pass: {len(ar['conditions'])} finding(s) under remediation plans, due by "
+              f"{max(c['target_date'] for c in ar['conditions'])}.", file=sys.stderr)
     if s["operating_regions"]:
         print(f"Operating regions: {', '.join(s['operating_regions'])} (from {info_path}); "
               f"{s['advisory_findings']} advisory finding(s) outside them.", file=sys.stderr)
