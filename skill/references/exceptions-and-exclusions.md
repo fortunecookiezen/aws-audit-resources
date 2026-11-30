@@ -104,6 +104,18 @@ re-running with a corrected (or removed) exceptions file — see
     "note": "Confirmed via the Organizations management account: iam:ListOrganizationsFeatures shows RootCredentialsManagement enabled for org o-xxxxxxxxxx."
   },
   "root_routine_use_window_days": 180,
+  "root_break_glass_events": [
+    {
+      "signed_in_at": "2026-10-20T14:03:11Z",
+      "performed_by": "Jane Doe, Platform Lead",
+      "reason": "Restored administrator access after the only admin user was locked out.",
+      "approved_by": "John Roe, CTO",
+      "approved_date": "2026-10-21",
+      "evidence": "evidence/root-signin-20261020.json",
+      "sha256": "<sha256 of the evidence file>",
+      "note": "CloudTrail ConsoleLogin and the session's IAM calls; the session made no other changes."
+    }
+  ],
   "accepted_admin_principals": [
     {
       "match": "name",
@@ -149,7 +161,7 @@ re-running with a corrected (or removed) exceptions file — see
 }
 ```
 
-All six top-level keys are optional — include only what applies to this
+All seven top-level keys are optional — include only what applies to this
 account. An auto-detected `root_credentials_management_enabled: true` in the
 snapshot takes precedence over `root_credentials_centrally_managed` here, so
 you don't need this block at all when the collector could confirm it itself.
@@ -185,6 +197,31 @@ you don't need this block at all when the collector could confirm it itself.
   (password sign-in or access-key use) older than this is not treated as
   "routine use." Lower it (e.g. `180`) for a stricter review, or if your audit
   cadence is more frequent than annual.
+- **`root_break_glass_events`** — root sign-ins within the review window
+  that were documented emergency use, the purpose root is kept for. Only
+  `root_not_used_routinely` reads it. The credential report records only
+  root's *last* sign-in, so an entry applies only when its `signed_in_at`
+  is exactly that `password_last_used` timestamp (copy it from the
+  credential report or the CloudTrail `ConsoleLogin` event, with its time
+  zone, e.g. `2026-11-16T02:07:04Z`). If root signs in again, the entry
+  stops matching, the check fails, and `run_checks.py` prints a `WARNING:`
+  saying so. It covers the password sign-in only: recent root access-key
+  use still fails. All seven fields other than `note` are required, or the
+  entry isn't applied and a `WARNING:` says why:
+  - `performed_by` — who used root; `reason` — why it was needed.
+  - `approved_by`, `approved_date` (`YYYY-MM-DD`) — who authorized or
+    reviewed the use afterwards (the account/engagement owner).
+  - `evidence`, `sha256` — a file under `evidence/` showing the session:
+    the CloudTrail `ConsoleLogin` event and what the session did. Its path
+    is relative to the exceptions file, and `run_checks.py` hashes it.
+  - `note` — optional; what the evidence shows.
+
+  A matched finding becomes `"accepted"` with the acceptance kind
+  `documented_break_glass`. Like an administrator by design, it doesn't
+  block a passing audit result, and the report and management letter list
+  it under "Documented root break-glass use" for management to confirm.
+  Review the evidence before adding an entry: a session that did more than
+  the emergency required is routine use, whatever it's called.
 - **`accepted_admin_principals`** — list of match rules. `match` is `"name"`
   (role/user name, the common case) or `"arn"`. `pattern` is a Python regex,
   matched with `re.search` (so `^...$` anchors if you want an exact match,
@@ -218,7 +255,8 @@ you don't need this block at all when the collector could confirm it itself.
   checks can't be accepted this way, because they have their own, stricter
   mechanism: `root_mfa_enabled`, `root_hardware_mfa`, `root_no_access_keys`,
   `root_not_used_routinely` and the root row of `iam_credentials_unused_45d`
-  (use `root_credentials_centrally_managed`), and `iam_no_full_admin_policy`
+  (use `root_credentials_centrally_managed`, or `root_break_glass_events` for
+  a documented emergency sign-in), and `iam_no_full_admin_policy`
   (use `accepted_admin_principals`).
 
   `run_checks.py` prints a `WARNING:` line, and records the same text in
@@ -267,6 +305,7 @@ directory) becomes `exceptions.json`:
 | Template section | `exceptions.json` |
 |---|---|
 | §2 Root Access Management = **Yes**, *and* independently confirmed (see "What's auto-detected vs. what needs attestation") | `root_credentials_centrally_managed`: `attested: true`; `attested_by` = the person identified in the evidence's caller identity (the `caller_identity.Arn` session name in `collect_root_management_evidence.sh` output) — **not** the "who can independently confirm" contact in the response, which is only who to ask; `attested_date` = the date the evidence was collected (`collected_at`, as YYYY-MM-DD); `note` citing the evidence file under `evidence/` and the owner's sign-off. If the evidence doesn't show who ran the check and when, or `organizations_features` doesn't list `RootCredentialsManagement`, leave the block out and follow up. |
+| §2 legitimate root usage, when the response names a specific break-glass sign-in within the review window | One `root_break_glass_events` entry, after confirming the sign-in from CloudTrail: `signed_in_at` = the credential report's `password_last_used`; `performed_by` and `reason` from the response and the evidence; `approved_by` / `approved_date` = the account/engagement owner who authorized it; `evidence` / `sha256` = the file showing the `ConsoleLogin` event and the session's activity. A description of the break-glass policy alone, with no specific sign-in and evidence, isn't transcribed. |
 | §2 root-credential review cadence | `root_routine_use_window_days` (quarterly → `90`, semi-annual → `180`, annual → `365`). Omit for the default of 365. |
 | §3 each admin role/user row | One `accepted_admin_principals` entry. Name or pattern → `pattern` (anchor exact names with `^...$`; use a prefix pattern such as `^AWSReservedSSO_AdministratorAccess_` for AWS-generated suffixes). Purpose / justification, Evidence, owner/approver, and last-reviewed → `note`. A row with no evidence isn't transcribed until the owner supplies it. For `OrganizationAccountAccessRole`, `stacksets-exec-<hash>` and `AWSReservedSSO_<name>_<hash>` roles, the evidence is `collect_admin_role_evidence.sh` output from both the member and management accounts, checked as described in `accepting-findings-process.md`. Matching is by name only, so a prefix like `^stacksets-exec-` would also accept a hand-made role with that prefix: when an account has a single such role, prefer its exact name (`^stacksets-exec-<hash>$`), which fails visibly if the role is recreated, over a prefix that has to be re-checked against trust policies on every re-audit. Every row of the category checklist below the table must be answered; a blank row is a question to send back, not a "None." |
 | §4 "None" | Nothing to transcribe. A §4 left entirely blank is a question to send back, not a "None." |

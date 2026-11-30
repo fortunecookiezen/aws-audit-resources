@@ -544,7 +544,8 @@ def build_management_matters(doc, ctx, number):
     doc.add_heading(f"{number}. Matters Communicated to Management", level=1)
     doc.add_paragraph(
         "These items don't prevent a passing result, but management should know about them: risks it has "
-        "accepted instead of fixing, administrator access that exists by design, and informational findings. "
+        "accepted instead of fixing, administrator access that exists by design, documented emergency use of "
+        "the root user, and informational findings. "
         f"The same items are in the management letter ({ctx['letter_name']}) for sign-off."
     )
     add_management_tables(doc, m)
@@ -557,8 +558,9 @@ def management_matters(ctx):
     kind = lambda f: (f.get("acceptance") or {}).get("kind")
     return {
         "accepted": [f for f in findings if f["status"] == "accepted" and f["severity"] not in must
-                     and kind(f) != "expected_admin_principal"],
+                     and kind(f) not in ("expected_admin_principal", "documented_break_glass")],
         "expected_admins": [f for f in findings if kind(f) == "expected_admin_principal"],
+        "break_glass": [f for f in findings if kind(f) == "documented_break_glass"],
         "informational": [f for f in findings if f["severity"] == "Informational" and f["status"] == "fail"],
     }
 
@@ -579,6 +581,16 @@ def add_management_tables(doc, m):
         add_table(doc, ["Principal and policy", "Reason"],
                   [(str(f["resource"]), shorten_hashes((f.get("acceptance") or {}).get("note", "")))
                    for f in sorted(m["expected_admins"], key=lambda f: str(f["resource"]))], [3.0, 3.5], font_size=8)
+    if m["break_glass"]:
+        doc.add_heading("Documented root break-glass use", level=2)
+        doc.add_paragraph("Root sign-ins within the review window that the engagement's exceptions file "
+                          "documents as emergency use (root_break_glass_events), backed by evidence of the "
+                          "session. Root is kept for this use, so they don't block a pass, but management "
+                          "should confirm each one was authorized.")
+        add_table(doc, ["Signed in", "By", "Reason", "Approved by", "Approved", "Evidence"],
+                  [tuple(shorten_hashes(str((f.get("acceptance") or {}).get(k, ""))) for k in
+                         ("signed_in_at", "performed_by", "reason", "approved_by", "approved_date", "evidence"))
+                   for f in m["break_glass"]], [0.9, 0.9, 2.0, 0.9, 0.7, 1.1], font_size=7)
     if m["informational"]:
         doc.add_heading("Informational findings", level=2)
         doc.add_paragraph("Advisories outside the operating regions, and Low findings with no control in the "
@@ -626,7 +638,8 @@ def build_management_letter(ctx, out_path):
     doc.add_paragraph(
         "This letter lists the matters below because, although they don't prevent a passing result, management "
         "should be aware of them and accept responsibility for them: findings management has risk-accepted "
-        "instead of remediating, administrator access that exists by design, and informational findings. "
+        "instead of remediating, administrator access that exists by design, documented emergency use of the "
+        "root user, and informational findings. "
         "Accepted risks should be reviewed by the date shown."
     )
     m = management_matters(ctx)

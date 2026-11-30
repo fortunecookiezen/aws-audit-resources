@@ -698,6 +698,81 @@ def _validate_root_attestation(exceptions):
     ]
 
 
+BREAK_GLASS_REQUIRED_FIELDS = ("signed_in_at", "performed_by", "reason", "approved_by", "approved_date",
+                               "evidence", "sha256")
+
+
+def _parse_timestamp(value):
+    """A timezone-aware datetime from an ISO 8601 timestamp, or None."""
+    try:
+        ts = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return ts if ts.tzinfo else None
+
+
+def _validate_break_glass_events(exceptions, base_dir):
+    """Keep only root_break_glass_events entries that are complete, dated,
+    and backed by an evidence file that matches its sha256. Returns
+    (exceptions, warnings); the input dict is not modified. Each kept entry
+    gains "_at", its parsed signed_in_at."""
+    entries = (exceptions or {}).get("root_break_glass_events")
+    if not entries:
+        return exceptions, []
+    warnings, valid = [], []
+    for i, e in enumerate(entries):
+        label = f"root_break_glass_events[{i}] ({e.get('signed_in_at')})"
+        missing = [f for f in BREAK_GLASS_REQUIRED_FIELDS if not str(e.get(f) or "").strip()]
+        reason = None
+        if missing:
+            reason = f"missing required field(s): {', '.join(missing)}"
+        elif not _parse_timestamp(e["signed_in_at"]):
+            reason = (f"signed_in_at {e['signed_in_at']!r} must be the credential report's password_last_used "
+                      "timestamp, with its time zone (e.g. 2026-11-16T02:07:04Z)")
+        elif not _parse_iso_date(e["approved_date"]):
+            reason = f"approved_date {e['approved_date']!r} is not a YYYY-MM-DD date"
+        elif base_dir is None:
+            reason = "the evidence file can't be checked without the exceptions file's location"
+        else:
+            path = os.path.join(base_dir, e["evidence"])
+            if not os.path.isfile(path):
+                reason = f"evidence file {e['evidence']} not found next to the exceptions file"
+            elif _sha256(path) != str(e["sha256"]).lower():
+                reason = f"evidence file {e['evidence']} doesn't match its sha256"
+        if reason:
+            warnings.append(f"{label} not applied: {reason}.")
+            continue
+        valid.append({**e, "_at": _parse_timestamp(e["signed_in_at"])})
+    return {**exceptions, "root_break_glass_events": valid}, warnings
+
+
+def _unmatched_break_glass(snap, exceptions):
+    """Warnings for valid root_break_glass_events entries that don't name
+    root's last sign-in in this snapshot: root signed in again since, or the
+    timestamp was copied wrong. Only the last sign-in is in the credential
+    report, so only one entry can apply to a given snapshot."""
+    events = (exceptions or {}).get("root_break_glass_events") or []
+    if not events:
+        return []
+    rows = (snap.get("iam") or {}).get("credential_report") or []
+    root = next((r for r in rows if r.get("user") == "<root_account>"), {})
+    last = _parse_timestamp(root.get("password_last_used"))
+    return [f"root_break_glass_events entry for {e['signed_in_at']} doesn't match root's last sign-in "
+            f"({root.get('password_last_used') or 'none recorded'}); it isn't applied. Root may have signed in "
+            "again since."
+            for e in events if e["_at"] != last]
+
+
+def _break_glass_event(value, exceptions):
+    """The root_break_glass_events entry documenting a root sign-in at
+    `value` (the credential report's password_last_used), or None. Matched
+    on the exact timestamp, so a later sign-in isn't covered."""
+    ts = _parse_timestamp(value)
+    if ts is None:
+        return None
+    return next((e for e in (exceptions or {}).get("root_break_glass_events") or [] if e.get("_at") == ts), None)
+
+
 def _validate_accepted_finding_rule(rule):
     """Return a reason string if an accepted_findings rule must not be
     applied, or None if it's usable. Invalid rules are reported, never
@@ -707,7 +782,9 @@ def _validate_accepted_finding_rule(rule):
         return f"missing required field(s): {', '.join(missing)}"
     check_id = rule["check_id"]
     if check_id in ACCEPTED_FINDINGS_FORBIDDEN_CHECKS:
-        alt = "accepted_admin_principals" if check_id == "iam_no_full_admin_policy" else "root_credentials_centrally_managed"
+        alt = ("accepted_admin_principals" if check_id == "iam_no_full_admin_policy"
+               else "root_credentials_centrally_managed, or root_break_glass_events for a documented emergency sign-in"
+               if check_id == "root_not_used_routinely" else "root_credentials_centrally_managed")
         return f"{check_id} can't be accepted this way; use {alt}"
     if check_id not in CHECKS_META:
         return f"unknown check_id {check_id!r} (see references/check-catalog.md)"
@@ -969,6 +1046,7 @@ def check_root_not_used_routinely(snap, exceptions=None):
     now = _reference_now(snap)
     recent = []
     stale = []
+    break_glass = None
     for field in last_used_fields:
         val = root_row.get(field)
         if not val or val in ("N/A", "no_information", "not_supported"):
@@ -980,19 +1058,43 @@ def check_root_not_used_routinely(snap, exceptions=None):
             continue
         if age_days <= window_days:
             recent.append(f"{field}={val} ({age_days}d ago)")
+            if field == "password_last_used":
+                break_glass = _break_glass_event(val, exceptions)
         else:
             stale.append(f"{field}={val} ({age_days}d ago)")
 
     status = "fail" if recent else "pass"
+    acceptance = None
     if recent:
         evidence = f"Used within the {window_days}-day review window: {', '.join(recent)}."
+        # A documented break-glass sign-in is the emergency use root is kept
+        # for, not routine use. It covers only the sign-in it names: any
+        # other recent activity (an access key) still fails the check.
+        if break_glass and len(recent) == 1:
+            status = "accepted"
+            acceptance = {"kind": "documented_break_glass",
+                          **{k: break_glass[k] for k in ("signed_in_at", "performed_by", "reason",
+                                                         "approved_by", "approved_date", "evidence")},
+                          "note": break_glass.get("note") or break_glass["reason"]}
+            evidence += (
+                f" Accepted: documented break-glass sign-in at {break_glass['signed_in_at']} by "
+                f"{break_glass['performed_by']}: {break_glass['reason']} Approved by {break_glass['approved_by']} "
+                f"on {break_glass['approved_date']} (evidence: {break_glass['evidence']}, SHA-256 "
+                f"{break_glass['sha256']})." + (f" {break_glass['note']}" if break_glass.get("note") else "")
+            )
+        elif break_glass:
+            evidence += (f" The sign-in at {break_glass['signed_in_at']} is a documented break-glass use, but "
+                         "other root activity in the window isn't covered by it.")
     elif stale:
         evidence = f"Only activity older than the {window_days}-day review window: {', '.join(stale)}. Not treated as routine use."
     else:
         evidence = "No root login or access-key activity recorded in the credential report."
     if contradiction:
         evidence += f" {contradiction}"
-    return [{"resource": "root", "status": status, "evidence": evidence}]
+    result = {"resource": "root", "status": status, "evidence": evidence}
+    if acceptance:
+        result["acceptance"] = acceptance
+    return [result]
 
 
 def check_account_security_contact_registered(snap):
@@ -2326,6 +2428,11 @@ def _rate_unmapped(findings):
                 f["severity"] = "Informational"
 
 
+# Acceptances that record intended use rather than a risk accepted in place
+# of a fix. They don't block a pass, and they're communicated to management.
+BY_DESIGN_KINDS = {"expected_admin_principal", "documented_break_glass"}
+
+
 def audit_result(findings, threshold, skipped, skipped_reasons, incomplete):
     """PASS or NOT PASSING, with every finding or check that blocks a pass."""
     must = SEVERITIES[:SEVERITIES.index(threshold) + 1]
@@ -2337,7 +2444,7 @@ def audit_result(findings, threshold, skipped, skipped_reasons, incomplete):
         kind = (f.get("acceptance") or {}).get("kind")
         if status == "fail":
             reason = "open" if sev in must else "open, not remediated or risk-accepted"
-        elif status == "accepted" and sev in must and kind != "expected_admin_principal":
+        elif status == "accepted" and sev in must and kind not in BY_DESIGN_KINDS:
             reason = "risk-accepted, but must be remediated at this severity"
         else:
             continue
@@ -2355,7 +2462,7 @@ def audit_result(findings, threshold, skipped, skipped_reasons, incomplete):
         counts[key] = counts.get(key, 0) + 1
     communicated = [f for f in findings if f["status"] != "pass" and (
         f["severity"] == "Informational" or (f["status"] == "accepted" and f["severity"] not in must)
-        or (f.get("acceptance") or {}).get("kind") == "expected_admin_principal")]
+        or (f.get("acceptance") or {}).get("kind") in BY_DESIGN_KINDS)]
     return {
         "result": "NOT PASSING" if blocking else "PASS",
         "remediate_threshold": threshold,
@@ -2563,6 +2670,8 @@ def run(snapshot, framework, exceptions=None, base_dir=None, operating_regions=N
     paths are relative to it. operating_regions is the list declared in
     engagement-info.md (parse_operating_regions), or None."""
     exceptions, attestation_warnings = _validate_root_attestation(exceptions or {})
+    exceptions, break_glass_warnings = _validate_break_glass_events(exceptions, base_dir)
+    attestation_warnings += break_glass_warnings + _unmatched_break_glass(snapshot, exceptions)
     collected_snapshot = snapshot
     snapshot, verified, verified_warnings = _apply_verified_values(snapshot, exceptions, base_dir)
     findings = []
