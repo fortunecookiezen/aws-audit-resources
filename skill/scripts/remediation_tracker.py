@@ -95,6 +95,8 @@ def current_rows(result, findings_name):
         kind = (f.get("acceptance") or {}).get("kind")
         if kind == "expected_admin_principal":
             row["Disposition"] = "Administrator by design (accepted_admin_principals); communicated to management"
+        elif kind == "documented_break_glass":
+            row["Disposition"] = "Documented root break-glass use (root_break_glass_events); communicated to management"
         elif f["status"] == "accepted":
             row["Disposition"] = "Risk accepted (exceptions.json)"
         elif f["severity"] == "Informational":
