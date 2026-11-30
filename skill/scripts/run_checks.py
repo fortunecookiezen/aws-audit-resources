@@ -746,6 +746,106 @@ def _validate_break_glass_events(exceptions, base_dir):
     return {**exceptions, "root_break_glass_events": valid}, warnings
 
 
+# Manual secret rotation (manual_rotation in --exceptions). The periods
+# apply when the organization's Information Security Policy doesn't set its
+# own: annual for secrets, 90 days for anything that holds an access key.
+MANUAL_ROTATION_DEFAULT_DAYS = 365
+MANUAL_ROTATION_ACCESS_KEY_DAYS = 90
+MANUAL_ROTATION_POLICY_FIELDS = ("title", "approved_date", "document", "sha256")
+# A secret whose name or description matches this holds an access key: an
+# IAM access key copy (Account_<id>_User_<name>_AccessKey), a key ID, or an
+# AWS credential pair.
+ACCESS_KEY_PATTERN = re.compile(
+    r"access[\s_.-]?key|secret[\s_.-]?access|\bAKIA[0-9A-Z]{12,}|aws[\s_.-]?credential", re.IGNORECASE)
+
+
+def _positive_days(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _validate_manual_rotation(exceptions, base_dir):
+    """Keep a manual_rotation block only when it names the Information
+    Security Policy (title, approved_date, and a document under evidence/
+    that matches its sha256) and its periods are positive whole days. An
+    invalid rule is dropped on its own. Returns (exceptions, warnings); the
+    input dict is not modified."""
+    block = (exceptions or {}).get("manual_rotation")
+    if not block:
+        return exceptions, []
+    policy = block.get("policy") or {}
+    reason = None
+    missing = [f for f in MANUAL_ROTATION_POLICY_FIELDS if not str(policy.get(f) or "").strip()]
+    if missing:
+        reason = f"policy is missing required field(s): {', '.join(missing)}"
+    elif not _parse_iso_date(policy["approved_date"]):
+        reason = f"policy approved_date {policy['approved_date']!r} is not a YYYY-MM-DD date"
+    elif base_dir is None:
+        reason = "the policy document can't be checked without the exceptions file's location"
+    else:
+        path = os.path.join(base_dir, policy["document"])
+        if not os.path.isfile(path):
+            reason = f"policy document {policy['document']} not found next to the exceptions file"
+        elif _sha256(path) != str(policy["sha256"]).lower():
+            reason = f"policy document {policy['document']} doesn't match its sha256"
+    for key in ("max_age_days", "access_key_max_age_days"):
+        if not reason and key in block and not _positive_days(block[key]):
+            reason = f"{key} {block[key]!r} must be a whole number of days greater than 0"
+    if reason:
+        cleaned = {k: v for k, v in exceptions.items() if k != "manual_rotation"}
+        return cleaned, [f"manual_rotation not applied: {reason}."]
+    warnings, rules = [], []
+    for i, rule in enumerate(block.get("rules") or []):
+        label = f"manual_rotation.rules[{i}] ({rule.get('resource')})"
+        pattern = str(rule.get("resource") or "")
+        if not pattern.startswith("^"):
+            warnings.append(f"{label} not applied: resource must be a regex anchored with ^.")
+            continue
+        try:
+            compiled = re.compile(pattern)
+        except re.error as e:
+            warnings.append(f"{label} not applied: invalid regex: {e}.")
+            continue
+        if not _positive_days(rule.get("max_age_days")):
+            warnings.append(f"{label} not applied: max_age_days must be a whole number of days greater than 0.")
+            continue
+        if not str(rule.get("source") or "").strip():
+            warnings.append(f"{label} not applied: source (the policy section that sets this period) is required.")
+            continue
+        rules.append({**rule, "_re": compiled})
+    return {**exceptions, "manual_rotation": {**block, "rules": rules}}, warnings
+
+
+def _policy_name(manual):
+    p = manual["policy"]
+    return f"{p['title']}" + (f" v{p['version']}" if p.get("version") else "") + f", approved {p['approved_date']}"
+
+
+def _manual_rotation_period(secret, resource, manual):
+    """(max age in days, where it comes from) for a secret under manual
+    rotation. First match wins: a rule for this secret, then the access-key
+    period if the name or description looks like one, then the default."""
+    for rule in manual.get("rules") or []:
+        if rule["_re"].search(resource):
+            return rule["max_age_days"], f"{_policy_name(manual)}, {rule['source']}"
+    text = f"{secret.get('name') or ''} {secret.get('description') or ''}"
+    if ACCESS_KEY_PATTERN.search(text):
+        if "access_key_max_age_days" in manual:
+            return manual["access_key_max_age_days"], f"{_policy_name(manual)}, access key period"
+        return MANUAL_ROTATION_ACCESS_KEY_DAYS, f"90-day default for access keys; the {_policy_name(manual)}, sets no period"
+    if "max_age_days" in manual:
+        return manual["max_age_days"], f"{_policy_name(manual)}"
+    return MANUAL_ROTATION_DEFAULT_DAYS, f"annual default; the {_policy_name(manual)}, sets no period"
+
+
+def _unmatched_manual_rotation_rules(snap, exceptions):
+    """Warnings for manual_rotation rules that match no secret."""
+    rules = ((exceptions or {}).get("manual_rotation") or {}).get("rules") or []
+    secrets = (snap.get("secretsmanager") or {}).get("secrets") or []
+    names = [f"{s.get('name')} ({s.get('region')})" for s in secrets]
+    return [f"manual_rotation.rules ({r['resource']}) matched no secret; it may have been renamed or deleted."
+            for r in rules if not any(r["_re"].search(n) for n in names)]
+
+
 def _unmatched_break_glass(snap, exceptions):
     """Warnings for valid root_break_glass_events entries that don't name
     root's last sign-in in this snapshot: root signed in again since, or the
@@ -1877,19 +1977,50 @@ def check_kms_cmk_rotation_enabled(snap):
     } for k in _readable(keys, "rotation_enabled") if k.get("rotation_supported")]
 
 
-def check_secrets_rotation_enabled(snap):
+def check_secrets_rotation_enabled(snap, exceptions=None):
     """Secrets owned by another service (an RDS-managed master password, an
     EventBridge connection) are rotated, or not, by that service, so they're
-    left out rather than failed for something the customer can't set."""
+    left out rather than failed for something the customer can't set.
+
+    A secret without automatic rotation passes on documented manual rotation
+    when --exceptions has a valid manual_rotation block, which names the
+    organization's Information Security Policy (see
+    _validate_manual_rotation). It must then have changed within its
+    rotation period: the period a manual_rotation rule gives for it, else
+    the policy's period for access keys if it looks like one (90 days unless
+    the policy says otherwise), else the policy's period for secrets (365
+    days, annual, unless it says otherwise). The evidence is last_changed,
+    which the collector reads; the policy only sets the period."""
     secrets = (snap.get("secretsmanager") or {}).get("secrets") if "secretsmanager" in snap else None
     if secrets is None:
         return None
-    return [{
-        "resource": f"{s['name']} ({s['region']})",
-        "status": "pass" if s.get("rotation_enabled") else "fail",
-        "evidence": f"rotation_enabled={s.get('rotation_enabled')}, last_rotated={s.get('last_rotated')}, "
-                    f"last_changed={s.get('last_changed')}",
-    } for s in secrets if not s.get("owning_service")]
+    manual = (exceptions or {}).get("manual_rotation")
+    now = _reference_now(snap)
+    results = []
+    for s in secrets:
+        if s.get("owning_service"):
+            continue
+        resource = f"{s['name']} ({s['region']})"
+        evidence = (f"rotation_enabled={s.get('rotation_enabled')}, last_rotated={s.get('last_rotated')}, "
+                    f"last_changed={s.get('last_changed')}")
+        status = "pass" if s.get("rotation_enabled") else "fail"
+        if status == "fail" and manual:
+            max_age, source = _manual_rotation_period(s, resource, manual)
+            changed = _parse_timestamp(s.get("last_changed"))
+            if changed is None:
+                evidence += (f". Manual rotation every {max_age} days ({source}) can't be shown: no "
+                             "last_changed date was collected.")
+            else:
+                age = (now - changed).days
+                if age <= max_age:
+                    status = "pass"
+                    evidence += (f". Rotated manually: last changed {age} days before collection, within the "
+                                 f"{max_age}-day period ({source}).")
+                else:
+                    evidence += (f". Manual rotation overdue: last changed {age} days before collection, past "
+                                 f"the {max_age}-day period ({source}).")
+        results.append({"resource": resource, "status": status, "evidence": evidence})
+    return results
 
 
 def check_resource_policy_no_public_principal(snap):
@@ -2672,6 +2803,8 @@ def run(snapshot, framework, exceptions=None, base_dir=None, operating_regions=N
     exceptions, attestation_warnings = _validate_root_attestation(exceptions or {})
     exceptions, break_glass_warnings = _validate_break_glass_events(exceptions, base_dir)
     attestation_warnings += break_glass_warnings + _unmatched_break_glass(snapshot, exceptions)
+    exceptions, rotation_warnings = _validate_manual_rotation(exceptions, base_dir)
+    attestation_warnings += rotation_warnings + _unmatched_manual_rotation_rules(snapshot, exceptions)
     collected_snapshot = snapshot
     snapshot, verified, verified_warnings = _apply_verified_values(snapshot, exceptions, base_dir)
     findings = []

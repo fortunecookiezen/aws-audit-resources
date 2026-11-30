@@ -124,7 +124,32 @@ blank is treated as not answered.*
 | | | | | | | | |
 | | | | | | | | |
 
-## 5. Security and compliance contacts
+## 5. Information Security Policy
+
+*Attach the organization's current, approved Information Security Policy
+(or the policy document that governs keys, credentials and secrets). The
+audit uses it to judge secrets that are rotated by hand instead of by
+AWS Secrets Manager: each one passes if it has changed within the
+rotation period the policy sets. Where the policy sets no period, the
+audit uses 90 days for anything that holds an access key and 365 days
+(annual) for other secrets.*
+
+*Quote each rotation period from the policy with its section number, so
+the auditor can find it. Leave a row blank if the policy doesn't cover
+it, rather than writing what you do in practice: a period that isn't in
+the policy isn't used.*
+
+| Question | Response |
+|---|---|
+| Policy title and version | |
+| Approval date (YYYY-MM-DD) and approver | |
+| File name of the attached policy (under evidence) | |
+| Rotation period for secrets and credentials in general, and the section that sets it | |
+| Rotation period for access keys (IAM user access keys, and secrets holding a copy of one), and the section | |
+| Any other periods for specific secrets or kinds of secret (for example vendor API tokens), with the secrets they cover and the section | |
+| How manual rotation is done and recorded (runbook or procedure, owner) | |
+
+## 6. Security and compliance contacts
 
 | Role | Name | Contact |
 |---|---|---|
@@ -132,7 +157,7 @@ blank is treated as not answered.*
 | Security contact | | |
 | Compliance/audit contact | | |
 
-## 6. Sign-off
+## 7. Sign-off
 
 By completing this document, I confirm the information above is accurate
 to the best of my knowledge as of the response date, and understand that
