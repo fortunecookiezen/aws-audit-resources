@@ -116,6 +116,24 @@ re-running with a corrected (or removed) exceptions file — see
       "note": "CloudTrail ConsoleLogin and the session's IAM calls; the session made no other changes."
     }
   ],
+  "manual_rotation": {
+    "policy": {
+      "title": "Example Corp Information Security Policy",
+      "version": "3.0",
+      "approved_date": "2026-03-01",
+      "document": "evidence/policies/information-security-policy-v3.0.pdf",
+      "sha256": "<sha256 of the policy document>"
+    },
+    "max_age_days": 365,
+    "access_key_max_age_days": 90,
+    "rules": [
+      {
+        "resource": "^vendor/",
+        "max_age_days": 180,
+        "source": "section 7.3.2, third-party API credentials"
+      }
+    ]
+  },
   "accepted_admin_principals": [
     {
       "match": "name",
@@ -161,7 +179,7 @@ re-running with a corrected (or removed) exceptions file — see
 }
 ```
 
-All seven top-level keys are optional — include only what applies to this
+All eight top-level keys are optional — include only what applies to this
 account. An auto-detected `root_credentials_management_enabled: true` in the
 snapshot takes precedence over `root_credentials_centrally_managed` here, so
 you don't need this block at all when the collector could confirm it itself.
@@ -222,6 +240,32 @@ you don't need this block at all when the collector could confirm it itself.
   it under "Documented root break-glass use" for management to confirm.
   Review the evidence before adding an entry: a session that did more than
   the emergency required is routine use, whatever it's called.
+- **`manual_rotation`** — documented manual rotation for Secrets Manager
+  secrets that don't rotate automatically (`secrets_rotation_enabled`).
+  It rests on the organization's Information Security Policy, collected
+  with the documentation request (§5) and kept under `evidence/policies/`.
+  With a valid block, a secret without automatic rotation passes when its
+  `last_changed` date, as collected, is within its rotation period, and
+  fails when it's older; the evidence names the period and where it comes
+  from. The period is the first that applies:
+  1. a `rules` entry whose `resource` regex (anchored with `^`, matched
+     against the finding's resource, e.g. `vendor/github-token (us-east-2)`)
+     matches. `max_age_days` and `source` (the policy section) are required;
+  2. for a secret whose name or description looks like an access key
+     (`AccessKey`, `access_key`, `secret access`, an `AKIA…` key ID, `aws
+     credentials`), `access_key_max_age_days`, or **90** if the policy sets
+     none;
+  3. `max_age_days`, or **365** (annual) if the policy sets none.
+
+  `policy` needs `title`, `approved_date` (YYYY-MM-DD), `document` (path
+  relative to the exceptions file) and `sha256`; `version` is optional.
+  `run_checks.py` hashes the document, and doesn't apply the block if any
+  of this is missing or the hash doesn't match, with a `WARNING:` saying
+  why. Periods are whole days. Set `max_age_days` and
+  `access_key_max_age_days` only from what the policy says. This isn't a
+  risk acceptance: a secret passes or fails on its own date. A secret that
+  was recreated rather than changed also gets a new `last_changed`, which
+  counts as rotation.
 - **`accepted_admin_principals`** — list of match rules. `match` is `"name"`
   (role/user name, the common case) or `"arn"`. `pattern` is a Python regex,
   matched with `re.search` (so `^...$` anchors if you want an exact match,
@@ -312,7 +356,8 @@ directory) becomes `exceptions.json`:
 | §4 each other accepted-risk row | One `accepted_findings` entry. The auditor fills in **Check ID** and the resource pattern from `findings.json` / `check-catalog.md`; Current state, then Compensating control or justification → `note` (e.g. "MFA Delete disabled; versioning enabled. Object Lock …"), after checking the stated state against `findings.json` — if a matched resource is in a worse state than described, leave it out of the rule; Owner / approver → `approved_by`; Approval date → `approved_date`; Review-by date → `review_by`. A row about a root or admin-policy finding belongs in §2 or §3 instead. A row with no review-by date, or for a risk nobody can explain, isn't transcribed — see "What not to accept." |
 | §1 regions you operate in | Not `exceptions.json`: copy to `Operating Regions` in `engagement-info.md`. |
 | §1 region-deny SCP = **Yes**, *and* the attached `describe-policy` / `list-targets-for-policy` output shows a deny on `aws:RequestedRegion` that covers this account | `region_deny_scp`: `attested: true`; `policy_id` from the output; `denied_regions` = `"all_non_operating"` when the policy allows only the operating regions, else the list it denies; `attested_by` and `attested_date` = who ran those commands and when; `note` citing the evidence file. A policy that exempts this account's OU, or allows more regions than the declared operating ones, is a question to send back, not an attestation. |
-| §1 (other fields), §5, §6 (engagement info, contacts, sign-off) | Not transcribed. Contacts and dates belong in `engagement-info.md`; the sign-off stays in the saved response as the record of who approved the entries above. |
+| §5 Information Security Policy, when the policy document is attached | `manual_rotation`: `policy` = title, version, `approved_date` (YYYY-MM-DD), `document` (its path under `evidence/policies/`) and its `sha256`; `max_age_days` = the general period, `access_key_max_age_days` = the access-key period, each only if the policy sets one (check the quoted section in the document itself); one `rules` entry per specific period, with `source` naming the section. A period that's only described in the response, not found in the policy, isn't transcribed. No attached policy means no `manual_rotation` block: secrets without automatic rotation then fail. |
+| §1 (other fields), §6, §7 (engagement info, contacts, sign-off) | Not transcribed. Contacts and dates belong in `engagement-info.md`; the sign-off stays in the saved response as the record of who approved the entries above. |
 
 Check every row against "What not to accept" in
 `accepting-findings-process.md` before transcribing it — a response row is a

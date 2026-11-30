@@ -275,7 +275,7 @@ path (CC6.7).
 
 **AWS evidence that would satisfy it:**
 - Automatic rotation on customer-managed symmetric KMS keys — `kms_cmk_rotation_enabled`
-- Secrets Manager rotation on, or a documented manual rotation for secrets that can't rotate automatically — `secrets_rotation_enabled`
+- Secrets Manager rotation on, or manual rotation within the period the organization's Information Security Policy sets (by default 90 days for access keys, 365 days otherwise), shown by each secret's last-changed date — `secrets_rotation_enabled` with `manual_rotation`
 - No KMS key, secret, ECR repository or SNS topic policy allowing unrestricted `Principal: "*"` — `resource_policy_no_public_principal`
 - EBS encryption by default on in every region, and no unencrypted volumes — `ebs_default_encryption`, `ebs_volume_encrypted`
 - No publicly restorable EBS snapshot; snapshot Block Public Access set to `block-all-sharing` — `ebs_snapshot_not_public`

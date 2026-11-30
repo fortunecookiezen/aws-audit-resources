@@ -54,7 +54,7 @@ Output schema (top level):
       "logs": {"log_groups": [{"region", "name", "retention_in_days", "kms_key_id"}]},
       "rds": {"instances": [...], "clusters": [...], "snapshots": [...]},
       "kms": {"keys": [{"region", "key_id", "aliases", "rotation_supported", "rotation_enabled", "public_policy", ...}]},
-      "secretsmanager": {"secrets": [{"region", "name", "rotation_enabled", "public_policy", ...}]},
+      "secretsmanager": {"secrets": [{"region", "name", "description", "rotation_enabled", "last_changed", "public_policy", ...}]},
       "dynamodb": {"tables": [{"region", "name", "pitr_status"}]},
       "elasticache": {"replication_groups": [...], "clusters": [...]},
       "ebs": {"regions": [{"region", "encryption_by_default", "public_snapshot_ids", ...}], "volumes": [...]},
@@ -1074,6 +1074,9 @@ def collect_secretsmanager(session, regions):
                 "region": region,
                 "name": name,
                 "arn": s.get("ARN"),
+                # run_checks.py reads it, with the name, to recognize a secret
+                # holding an access key (90-day manual rotation by default).
+                "description": s.get("Description"),
                 "owning_service": s.get("OwningService"),
                 "rotation_enabled": bool(s.get("RotationEnabled")),
                 "last_rotated": _iso(s.get("LastRotatedDate")),
