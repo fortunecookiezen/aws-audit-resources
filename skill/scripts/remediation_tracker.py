@@ -66,6 +66,27 @@ BLOCKING_REASON_TEXT = {
 }
 
 
+# Dispositions this script writes. On a later run the current one replaces
+# them, so a changed decision isn't hidden by the old wording; a
+# disposition someone typed is carried forward.
+TOOL_DISPOSITIONS = {
+    "Administrator by design (accepted_admin_principals); communicated to management",
+    "Below the pass threshold; communicated to management",
+    "Condition of pass; remediation plan (exceptions.json)",
+    "Documented root break-glass use (root_break_glass_events); communicated to management",
+    "Informational; communicated to management",
+    "Risk accepted (exceptions.json)",
+}
+
+
+def blocking_reason(reason, condition=None):
+    if condition:
+        return f"Condition of pass: remediation plan due {condition['target_date']}"
+    if reason is None:
+        return ""
+    return BLOCKING_REASON_TEXT.get(reason, reason[:1].upper() + reason[1:])
+
+
 def _control(refs):
     return "; ".join(f"{k}: {v}" if len(refs) > 1 else str(v) for k, v in (refs or {}).items() if v)
 
@@ -80,6 +101,7 @@ def current_rows(result, findings_name):
     blocking = {(b["check_id"], b["resource"]): b["reason"] for b in (ar or {}).get("blocking", [])}
     must = (ar or {}).get("must_remediate") or []
     communicate_below = (ar or {}).get("below_threshold") == "communicate"
+    conditions = {(c["check_id"], c["resource"]): c for c in (ar or {}).get("conditions") or []}
 
     def add(f, resource, evidence, extra=None):
         row = {
@@ -87,8 +109,11 @@ def current_rows(result, findings_name):
             "Tracker status": ("Accepted" if f["status"] == "accepted" else
                                "Informational" if f["severity"] == "Informational" else "Open"),
             # Blank for findings from before the tool computed an audit result.
-            "Blocks pass": "" if ar is None else ("Yes" if (f["check_id"], f["resource"]) in blocking else "No"),
-            "Blocking reason": BLOCKING_REASON_TEXT.get(blocking.get((f["check_id"], f["resource"])), ""),
+            "Blocks pass": "" if ar is None else ("Yes" if (f["check_id"], f["resource"]) in blocking else
+                                                  "Conditional" if (f["check_id"], f["resource"]) in conditions
+                                                  else "No"),
+            "Blocking reason": blocking_reason(blocking.get((f["check_id"], f["resource"])),
+                                               conditions.get((f["check_id"], f["resource"]))),
             "Check ID": f["check_id"],
             "Title": f["title"],
             "Area": f["area"],
@@ -105,7 +130,15 @@ def current_rows(result, findings_name):
             "Last verified by": verified_by,
         }
         kind = (f.get("acceptance") or {}).get("kind")
-        if kind == "expected_admin_principal":
+        condition = conditions.get((f["check_id"], f["resource"]))
+        if condition:
+            # Filled from the plan; a value someone has typed into the
+            # previous tracker is carried forward over it.
+            row["Owner"] = condition["owner"]
+            row["Target date (YYYY-MM-DD)"] = condition["target_date"]
+            row["Ticket"] = "" if condition["ticket"].lower() == "none" else condition["ticket"]
+            row["Disposition"] = "Condition of pass; remediation plan (exceptions.json)"
+        elif kind == "expected_admin_principal":
             row["Disposition"] = "Administrator by design (accepted_admin_principals); communicated to management"
         elif kind == "documented_break_glass":
             row["Disposition"] = "Documented root break-glass use (root_break_glass_events); communicated to management"
@@ -164,7 +197,7 @@ def merge(rows, previous, result, findings_name):
         if pid in rows:
             row = rows[pid]
             for col, val in prow.items():
-                if col not in MACHINE_COLUMNS and val:
+                if col not in MACHINE_COLUMNS and val and not (col == "Disposition" and val in TOOL_DISPOSITIONS):
                     row[col] = val
             row["First seen"] = prow.get("First seen") or row["First seen"]
             if (prow.get("Tracker status") or "").startswith("Closed") and row["Tracker status"] == "Open":

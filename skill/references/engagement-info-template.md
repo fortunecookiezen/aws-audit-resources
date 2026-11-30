@@ -23,6 +23,7 @@ before filling the file in.*
 - Operating Regions:
 - Pass Criteria:
 - Below-Threshold Findings:
+- Conditional Pass:
 - Auditor Name:
 - Auditor Title:
 - Auditor Organization:
@@ -64,6 +65,13 @@ before filling the file in.*
   with the client at kickoff together with `Pass Criteria`, and don't
   change it once findings exist. With `Pass Criteria: Low` nothing is below
   the threshold, so it has no effect.*
+- *`Conditional Pass` is `Allowed` or `Not allowed` (blank means not
+  allowed). When allowed, a risk-accepted finding at the `Pass Criteria`
+  severity with an approved remediation plan (`remediation_plan` in
+  `exceptions.json`, due within 180 days) doesn't block: the result is
+  PASS WITH CONDITIONS, and the plan's due date is a commitment management
+  signs in the management letter. Agree it with the client like the
+  settings above.*
 - *`Auditor Name/Title/Organization/Contact` identify who performed the
   audit and produced the report - printed as a "Prepared By" block on the
   cover page. `Auditor Contact` is email and/or phone, whichever the auditor

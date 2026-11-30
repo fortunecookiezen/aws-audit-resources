@@ -1,0 +1,61 @@
+{
+  "accepted_admin_principals": [
+    {
+      "match": "name",
+      "pattern": "^OrganizationAccountAccessRole$",
+      "note": "AWS-created cross-account management role; expected to hold AdministratorAccess. Use is limited to the management account's break-glass process."
+    }
+  ],
+  "accepted_findings": [
+    {
+      "check_id": "iam_permissions_via_group_only",
+      "resource": "^ci-deploy$",
+      "note": "CI deploy user keeps a scoped inline policy until the pipeline moves to OIDC roles (ticket ACME-412).",
+      "approved_by": "Dana Smith, Head of Platform",
+      "approved_date": "2026-08-15",
+      "review_by": "2027-02-15"
+    },
+    {
+      "check_id": "s3_bucket_mfa_delete",
+      "resource": "^acme-customer-data$",
+      "note": "Versioning and Object Lock retention protect against deletion; MFA Delete requires root credentials, which are centrally locked. acme-public-assets has MFA Delete on.",
+      "approved_by": "Dana Smith, Head of Platform",
+      "approved_date": "2026-08-15",
+      "review_by": "2027-02-15"
+    },
+    {
+      "check_id": "elasticache_encryption_at_rest",
+      "resource": "^replication-group:acme-sessions \\(us-east-1\\)$",
+      "note": "Session cache created before the encryption standard; can't be changed in place. Remediation planned (ACME-517).",
+      "approved_by": "Dana Smith, Head of Platform",
+      "approved_date": "2026-08-18",
+      "review_by": "2026-12-15",
+      "remediation_plan": {
+        "target_date": "2026-12-15",
+        "owner": "Dana Smith, Head of Platform",
+        "ticket": "ACME-517",
+        "steps": "Upgrade acme-sessions to Redis 7.1; enable in-transit encryption in preferred mode; move clients to TLS; switch to required; restore a backup into a new group with at-rest encryption and cut over.",
+        "interim_controls": "The group has no public endpoint; its security group allows port 6379 only from the app tier's security group.",
+        "approved_by": "Dana Smith, Head of Platform",
+        "approved_date": "2026-08-18"
+      }
+    },
+    {
+      "check_id": "elasticache_encryption_in_transit",
+      "resource": "^replication-group:acme-sessions \\(us-east-1\\)$",
+      "note": "Session cache created before the encryption standard; can't be changed in place. Remediation planned (ACME-517).",
+      "approved_by": "Dana Smith, Head of Platform",
+      "approved_date": "2026-08-18",
+      "review_by": "2026-12-15",
+      "remediation_plan": {
+        "target_date": "2026-12-15",
+        "owner": "Dana Smith, Head of Platform",
+        "ticket": "ACME-517",
+        "steps": "Upgrade acme-sessions to Redis 7.1; enable in-transit encryption in preferred mode; move clients to TLS; switch to required; restore a backup into a new group with at-rest encryption and cut over.",
+        "interim_controls": "The group has no public endpoint; its security group allows port 6379 only from the app tier's security group.",
+        "approved_by": "Dana Smith, Head of Platform",
+        "approved_date": "2026-08-18"
+      }
+    }
+  ]
+}
