@@ -392,7 +392,7 @@ CHECKS_META = {
         "refs": {"cis": "4.6", "well_architected": "SEC08-BP01", "soc2": "CC6.1", "iso27001": "A.8.24"},
     },
     "secrets_rotation_enabled": {
-        "title": "Secrets Manager secrets have automatic rotation on",
+        "title": "Secrets Manager secrets are rotated automatically or within the policy period",
         "area": "Encryption & Secrets",
         "severity": "Medium",
         "remediation": "aws secretsmanager rotate-secret --secret-id <id> --rotation-lambda-arn <arn> --rotation-rules AutomaticallyAfterDays=90 (or managed rotation for RDS/Redshift/DocumentDB credentials). Secrets that can't rotate automatically need a documented manual rotation, recorded under accepted_findings.",
@@ -2558,6 +2558,38 @@ def parse_pass_criteria(path):
     return DEFAULT_REMEDIATE_THRESHOLD, []
 
 
+# What "- Below-Threshold Findings:" in engagement-info.md sets for open
+# findings below the Pass Criteria threshold: "remediate_or_accept" (the
+# default) blocks a pass until each is remediated or risk-accepted;
+# "communicate" lets them stand open and lists them for management.
+BELOW_THRESHOLD_MODES = {"remediate or accept": "remediate_or_accept", "communicate": "communicate"}
+DEFAULT_BELOW_THRESHOLD = "remediate_or_accept"
+
+
+def parse_below_threshold(path):
+    """(mode, warnings) from the "- Below-Threshold Findings:" line in
+    engagement-info.md's Report Metadata. Blank or absent is the default."""
+    if not path or not os.path.exists(path):
+        return DEFAULT_BELOW_THRESHOLD, []
+    in_metadata = False
+    with open(path) as f:
+        for line in f:
+            s = line.strip()
+            if s.startswith("## "):
+                in_metadata = s[3:].strip().lower() == "report metadata"
+                continue
+            m = re.match(r"^-\s*Below-Threshold Findings:\s*(.*)$", s, re.IGNORECASE) if in_metadata else None
+            if not m or not m.group(1).strip():
+                continue
+            value = re.sub(r"[^a-z ]", "", m.group(1).strip().lower()).strip()
+            if value in BELOW_THRESHOLD_MODES:
+                return BELOW_THRESHOLD_MODES[value], []
+            return DEFAULT_BELOW_THRESHOLD, [
+                f"Below-Threshold Findings {m.group(1).strip()!r} in {os.path.basename(path)} isn't "
+                "'Remediate or accept' or 'Communicate'; using the default (Remediate or accept)."]
+    return DEFAULT_BELOW_THRESHOLD, []
+
+
 def _rate_unmapped(findings):
     """Mark findings with no control in the audited framework, and rate the
     Low ones Informational. Medium and above keep their severity: a public
@@ -2575,8 +2607,10 @@ def _rate_unmapped(findings):
 BY_DESIGN_KINDS = {"expected_admin_principal", "documented_break_glass"}
 
 
-def audit_result(findings, threshold, skipped, skipped_reasons, incomplete):
-    """PASS or NOT PASSING, with every finding or check that blocks a pass."""
+def audit_result(findings, threshold, skipped, skipped_reasons, incomplete, below=DEFAULT_BELOW_THRESHOLD):
+    """PASS or NOT PASSING, with every finding or check that blocks a pass.
+    below is the Below-Threshold Findings mode: with "communicate", an open
+    finding below the threshold doesn't block, and is communicated."""
     must = SEVERITIES[:SEVERITIES.index(threshold) + 1]
     blocking = []
     for f in findings:
@@ -2584,6 +2618,8 @@ def audit_result(findings, threshold, skipped, skipped_reasons, incomplete):
         if sev == "Informational" or status == "pass":
             continue
         kind = (f.get("acceptance") or {}).get("kind")
+        if status == "fail" and sev not in must and below == "communicate":
+            continue
         if status == "fail":
             reason = "open" if sev in must else "open, not remediated or risk-accepted"
         elif status == "accepted" and sev in must and kind not in BY_DESIGN_KINDS:
@@ -2604,10 +2640,12 @@ def audit_result(findings, threshold, skipped, skipped_reasons, incomplete):
         counts[key] = counts.get(key, 0) + 1
     communicated = [f for f in findings if f["status"] != "pass" and (
         f["severity"] == "Informational" or (f["status"] == "accepted" and f["severity"] not in must)
-        or (f.get("acceptance") or {}).get("kind") in BY_DESIGN_KINDS)]
+        or (f.get("acceptance") or {}).get("kind") in BY_DESIGN_KINDS
+        or (below == "communicate" and f["status"] == "fail" and f["severity"] not in must))]
     return {
         "result": "NOT PASSING" if blocking else "PASS",
         "remediate_threshold": threshold,
+        "below_threshold": below,
         "must_remediate": must,
         "blocking_counts": counts,
         "blocking": blocking,
@@ -2807,7 +2845,7 @@ def _incomplete_checks(snapshot, check_ids, covered=None):
 
 
 def run(snapshot, framework, exceptions=None, base_dir=None, operating_regions=None,
-        remediate_threshold=DEFAULT_REMEDIATE_THRESHOLD):
+        remediate_threshold=DEFAULT_REMEDIATE_THRESHOLD, below_threshold=DEFAULT_BELOW_THRESHOLD):
     """base_dir is the exceptions file's directory; verified_values evidence
     paths are relative to it. operating_regions is the list declared in
     engagement-info.md (parse_operating_regions), or None."""
@@ -2935,7 +2973,8 @@ def run(snapshot, framework, exceptions=None, base_dir=None, operating_regions=N
                              "note": scp_note} if scp_note else None),
         "region_warnings": region_warnings,
         "advisory_findings": sum(1 for f in findings if f.get("advisory")),
-        "audit_result": audit_result(findings, remediate_threshold, checks_skipped, skipped_reasons, incomplete),
+        "audit_result": audit_result(findings, remediate_threshold, checks_skipped, skipped_reasons, incomplete,
+                                     below_threshold),
         # False: the snapshot predates collection_errors, so a failed call
         # can't be told from an empty result.
         "collection_errors_recorded": "collection_errors" in snapshot,
@@ -2994,10 +3033,12 @@ def main():
         parser.error(f"--engagement-info {args.engagement_info} not found")
     operating_regions, parse_warnings = parse_operating_regions(info_path)
     threshold, criteria_warnings = parse_pass_criteria(info_path)
+    below, below_warnings = parse_below_threshold(info_path)
 
     base_dir = os.path.dirname(os.path.abspath(args.exceptions)) if args.exceptions else None
-    result = run(snapshot, args.framework, exceptions, base_dir, operating_regions, threshold)
-    result["summary"]["region_warnings"] = parse_warnings + criteria_warnings + result["summary"]["region_warnings"]
+    result = run(snapshot, args.framework, exceptions, base_dir, operating_regions, threshold, below)
+    result["summary"]["region_warnings"] = (parse_warnings + criteria_warnings + below_warnings
+                                            + result["summary"]["region_warnings"])
 
     with open(args.output, "w") as f:
         json.dump(result, f, indent=2, default=str)
@@ -3023,8 +3064,10 @@ def main():
               file=sys.stderr)
     s = result["summary"]
     ar = s["audit_result"]
+    lower_rule = (", lower severities communicated to management" if ar.get("below_threshold") == "communicate"
+                  else ", lower severities remediated or risk-accepted")
     print(f"Audit result: {ar['result']} (Critical through {ar['remediate_threshold']} must be remediated"
-          + (", lower severities remediated or risk-accepted" if ar["remediate_threshold"] != "Low" else "") + ")"
+          + (lower_rule if ar["remediate_threshold"] != "Low" else "") + ")"
           + (": " + "; ".join(f"{n} {k}" for k, n in sorted(ar["blocking_counts"].items())) if ar["blocking"] else "")
           + f". {ar['communicated_to_management']} item(s) to communicate to management.", file=sys.stderr)
     if s["operating_regions"]:
