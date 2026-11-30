@@ -905,6 +905,14 @@ def _validate_accepted_finding_rule(rule):
     return None
 
 
+def _short_pattern(text, limit=80):
+    """A resource pattern (or a message quoting one) cut to `limit`
+    characters for a warning line; the full pattern is in the exceptions
+    file."""
+    text = str(text)
+    return text if len(text) <= limit else f"{text[:limit]}… ({len(text)} characters)"
+
+
 def _apply_accepted_findings(findings, exceptions, snap):
     """Downgrade "fail" findings matched by an accepted_findings rule to
     "accepted", in place. A "pass" is never touched. Expiry (review_by) is
@@ -916,14 +924,14 @@ def _apply_accepted_findings(findings, exceptions, snap):
     now = _reference_now(snap).date()
     usable = []
     for i, rule in enumerate(rules):
-        label = f"accepted_findings[{i}] ({rule.get('check_id')} / {rule.get('resource')})"
+        label = f"accepted_findings[{i}] ({rule.get('check_id')} / {_short_pattern(rule.get('resource'))})"
         reason = _validate_accepted_finding_rule(rule)
         if reason:
-            warnings.append(f"{label} not applied: {reason}.")
+            warnings.append(f"{label} not applied: {_short_pattern(reason, 300)}.")
             continue
-        usable.append((label, rule, _parse_iso_date(rule["review_by"])))
+        usable.append((label, rule, _parse_iso_date(rule["review_by"]), f"accepted_findings[{i}]"))
 
-    for label, rule, review_by in usable:
+    for label, rule, review_by, ref in usable:
         check_id, pattern = rule["check_id"], rule["resource"]
         resources = [f for f in findings if f["check_id"] == check_id]
         matched = [
@@ -949,11 +957,14 @@ def _apply_accepted_findings(findings, exceptions, snap):
                 )
                 continue
             f["status"] = "accepted"
+            # The rule is cited by its place in the exceptions file, not by
+            # its pattern: a pattern listing hundreds of resources, repeated
+            # on every finding it matches, buries the report.
             f["evidence"] += (
                 f" Accepted: {rule['note']} (approved by {rule['approved_by']} on {rule['approved_date']}; "
-                f"review by {rule['review_by']}; rule: {check_id} / {pattern})."
+                f"review by {rule['review_by']}; rule: exceptions file {ref})."
             )
-            f["acceptance"] = {"kind": "risk_accepted",
+            f["acceptance"] = {"kind": "risk_accepted", "rule": ref,
                                **{k: rule[k] for k in ("note", "approved_by", "approved_date", "review_by")}}
         if expired:
             warnings.append(f"{label} expired on {rule['review_by']}; matching findings left as fail.")

@@ -568,11 +568,17 @@ def management_matters(ctx):
 def add_management_tables(doc, m):
     if m["accepted"]:
         doc.add_heading("Risk-accepted findings", level=2)
-        add_table(doc, ["Finding", "Resource", "Severity", "Approved by", "Approved", "Review by", "Reason"],
-                  [(f["title"], str(f["resource"]), f["severity"], *(
-                      (f.get("acceptance") or {}).get(k, "") for k in ("approved_by", "approved_date", "review_by")),
-                    shorten_hashes((f.get("acceptance") or {}).get("note", ""))) for f in
-                   sorted(m["accepted"], key=lambda f: (severity_key(f["severity"]), f["check_id"]))],
+        # One row per acceptance decision, not per resource.
+        doc.add_paragraph("One row per acceptance decision. Where a decision covers more than five resources, "
+                          "the rest are listed in the remediation tracker.")
+        add_table(doc, ["Finding", "Resources", "Severity", "Approved by", "Approved", "Review by", "Reason"],
+                  [(fs[0]["title"],
+                    str(fs[0]["resource"]) if len(fs) == 1 else
+                    f"{len(fs)}: {name_list([str(f['resource']) for f in fs], 5)}",
+                    fs[0]["severity"], *(
+                      (fs[0].get("acceptance") or {}).get(k, "") for k in ("approved_by", "approved_date", "review_by")),
+                    shorten_hashes((fs[0].get("acceptance") or {}).get("note", "")))
+                   for fs in acceptance_groups(m["accepted"])],
                   [1.2, 1.1, 0.6, 0.9, 0.7, 0.7, 1.3], font_size=7)
     if m["expected_admins"]:
         doc.add_heading("Administrator access by design", level=2)
@@ -686,28 +692,87 @@ def build_accepted(doc, ctx, number):
         "SHA-256 hashes are shortened to their first 12 characters here; the full values are in the "
         "exceptions file in the evidence package."
     ).runs[0].italic = True
-    accepted.sort(key=lambda f: (severity_key(f["severity"]), area_key(f["area"])))
-    # One block per finding rather than a table row: acceptance notes cite
-    # evidence files and hashes, and in a table column they run for pages.
-    for f in accepted:
-        # run_checks.py appends " Accepted: <note> (...)" to the original evidence.
-        evidence, sep, acceptance = f["evidence"].partition(" Accepted: ")
-        if not sep:
-            evidence, acceptance = "", f["evidence"]
-        doc.add_heading(str(f["resource"]), level=3)
+    groups = acceptance_groups(accepted)
+    if any(len(fs) > ACCEPTED_LIST_MAX for fs in groups):
+        doc.add_paragraph(
+            f"Findings accepted by the same decision are shown together. Where a decision covers more than "
+            f"{ACCEPTED_LIST_MAX} resources, the first {ACCEPTED_LIST_MAX} are named; every resource, with its "
+            f"evidence, is in the remediation tracker ({ctx['tracker_name']})."
+        ).runs[0].italic = True
+    # One block per acceptance decision rather than per finding, or per
+    # table row: the reason, approver and rule are stated once, and the
+    # resources it covers are summarized by their evidence.
+    for fs in groups:
+        f0 = fs[0]
+        doc.add_heading(str(f0["resource"]) if len(fs) == 1 else f"{f0['title']}: {len(fs)} resources", level=3)
         meta = doc.add_paragraph()
-        meta.add_run(f"{f['title']}  ·  ").italic = True
-        sev = meta.add_run(f["severity"])
+        meta.add_run(f"{f0['title']}  ·  ").italic = True
+        sev = meta.add_run(f0["severity"])
         sev.bold = True
-        sev.font.color.rgb = RGBColor.from_string(SEVERITY_FILL.get(f["severity"], "000000"))
-        meta.add_run(f"  ·  {refs_text(f, ctx['framework'])}  ·  {f['check_id']}")
-        if evidence:
-            p = doc.add_paragraph()
-            p.add_run("Finding: ").bold = True
-            p.add_run(shorten_hashes(evidence))
+        sev.font.color.rgb = RGBColor.from_string(SEVERITY_FILL.get(f0["severity"], "000000"))
+        meta.add_run(f"  ·  {refs_text(f0, ctx['framework'])}  ·  {f0['check_id']}")
         p = doc.add_paragraph()
         p.add_run("Accepted because: ").bold = True
-        p.add_run(shorten_hashes(acceptance))
+        p.add_run(shorten_hashes(split_acceptance(f0)[1]))
+        if len(fs) == 1:
+            if split_acceptance(f0)[0]:
+                p = doc.add_paragraph()
+                p.add_run("Finding: ").bold = True
+                p.add_run(shorten_hashes(split_acceptance(f0)[0]))
+            continue
+        p = doc.add_paragraph()
+        p.add_run(f"Findings ({len(fs)}):").bold = True
+        for line in summarize_resources(fs):
+            add_bullet(doc, line)
+
+
+ACCEPTED_LIST_MAX = 15
+# Above this many distinct evidence values, resources are listed one by one
+# instead of grouped by evidence.
+EVIDENCE_GROUPS_MAX = 8
+
+
+def split_acceptance(f):
+    """(the finding's own evidence, the acceptance text) from a finding
+    whose evidence run_checks.py appended " Accepted: <note> (...)" to."""
+    evidence, sep, acceptance = f["evidence"].partition(" Accepted: ")
+    return (evidence, acceptance) if sep else ("", f["evidence"])
+
+
+def acceptance_groups(findings):
+    """Accepted findings grouped by the decision that accepted them: the
+    same check, acceptance kind, rule (or note) and approver. Most severe
+    first."""
+    groups = {}
+    for f in findings:
+        a = f.get("acceptance") or {}
+        key = (f["check_id"], a.get("kind"), a.get("rule") or a.get("note") or split_acceptance(f)[1],
+               a.get("approved_by"), a.get("review_by"))
+        groups.setdefault(key, []).append(f)
+    return sorted(groups.values(), key=lambda fs: (severity_key(fs[0]["severity"]), area_key(fs[0]["area"]),
+                                                   fs[0]["check_id"], str(fs[0]["resource"])))
+
+
+def name_list(names, limit=ACCEPTED_LIST_MAX):
+    names = sorted(names)
+    return ", ".join(names[:limit]) + (f", and {len(names) - limit} more" if len(names) > limit else "")
+
+
+def summarize_resources(fs):
+    """Bullet lines for the resources one acceptance covers: grouped by
+    identical evidence when the values are few (e.g. a retention period),
+    otherwise one line per resource, at most ACCEPTED_LIST_MAX either way."""
+    by_evidence = {}
+    for f in fs:
+        by_evidence.setdefault(split_acceptance(f)[0] or "(no evidence recorded)", []).append(str(f["resource"]))
+    if len(by_evidence) <= EVIDENCE_GROUPS_MAX:
+        return [f"{shorten_hashes(ev)}: {len(names)} — {name_list(names, 5 if len(fs) > ACCEPTED_LIST_MAX else ACCEPTED_LIST_MAX)}"
+                for ev, names in sorted(by_evidence.items(), key=lambda kv: (-len(kv[1]), kv[0]))]
+    ordered = sorted(fs, key=lambda f: str(f["resource"]))
+    lines = [f"{f['resource']}: {shorten_hashes(split_acceptance(f)[0])}" for f in ordered[:ACCEPTED_LIST_MAX]]
+    if len(ordered) > ACCEPTED_LIST_MAX:
+        lines.append(f"and {len(ordered) - ACCEPTED_LIST_MAX} more")
+    return lines
 
 
 def build_passing(doc, ctx, number):
