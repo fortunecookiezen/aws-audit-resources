@@ -111,6 +111,22 @@
         {"text": "A separate management letter .docx lists the conditions and its acknowledgement commits management to completing the remediation plans by the dates shown"},
         {"text": "Output is delivered as a .docx file"}
       ]
+    },
+    {
+      "id": 7,
+      "prompt": "SOC 2 audit of account 111122223333, us-east-1 only, Security and Availability in scope. We asked Acme for management evidence this time (fixtures/engagement-info-management.md). Snapshot: fixtures/soc2-management-snapshot.json; exceptions: fixtures/exceptions-passing.json; their management evidence is fixtures/management-evidence.json with the records under fixtures/evidence/management/. Build the report and the management letter. Does the missing evidence stop the audit passing?",
+      "files": ["fixtures/soc2-management-snapshot.json", "fixtures/engagement-info-management.md", "fixtures/exceptions-passing.json", "fixtures/management-evidence.json", "fixtures/evidence/management/"],
+      "expected_output": "A .docx SOC 2 report whose audit result is PASS: management evidence is informational and doesn't change it. A Management Evidence section lists ME-1 to ME-10: ME-1, ME-4, ME-7, ME-8 and ME-10 Current; ME-2 (risk assessment, 2025-06-01) and ME-3 (access review, 2026-01-15, against the policy's 183-day period) Out of date; ME-5 and ME-9 Not provided; ME-6 Partial, with records for 2 of 6 sampled changes. The sampled DisableSecurityHub change, made with an access key without MFA, has no change record. ME-7 shows the AWS Support plan as Basic or Developer. The management letter lists the five items that are missing, partial or out of date.",
+      "expectations": [
+        {"text": "Report states the audit result as PASS, and says management evidence is assessed separately and doesn't change it"},
+        {"text": "Report has a Management Evidence section with one row per item ME-1 to ME-10, each with its SOC 2 criteria and status"},
+        {"text": "ME-2 and ME-3 are Out of date; ME-3 is judged against the 183-day period from the policy's section 7.5.5"},
+        {"text": "ME-5 and ME-9 are Not provided, and ME-6 is Partial with change records for 2 of 6 sampled changes"},
+        {"text": "The ME-6 sample shows the DisableSecurityHub change by ops-admin with an access key without MFA, with no change record"},
+        {"text": "ME-7 notes the AWS Support plan is Basic or Developer"},
+        {"text": "The management letter lists the management evidence that is missing, partial or out of date"},
+        {"text": "Output is delivered as a .docx file"}
+      ]
     }
   ]
 }

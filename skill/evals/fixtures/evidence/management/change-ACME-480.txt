@@ -1,0 +1,1 @@
+ACME-480: update the acme-assets bucket policy to allow CloudFront origin access; approved by the Head of Engineering 2026-06-20.

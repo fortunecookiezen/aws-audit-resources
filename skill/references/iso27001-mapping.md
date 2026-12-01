@@ -140,6 +140,19 @@ Reference mapping for an AWS account security audit skill. Scope is limited to s
 
 ---
 
+## Management evidence (process controls)
+
+The mapping above covers what the AWS configuration shows. ISO 27001 also
+requires evidence that the management system operates: the approved policy
+(5.2, A.5.1), risk assessment (6.1.2, 8.2), access rights reviews (A.5.15,
+A.5.18), supplier and cloud service reviews (A.5.19–A.5.23), change
+management (A.8.32), incident management (A.5.24–A.5.26), backup (A.8.13),
+continuity (A.5.29, A.5.30) and awareness training (A.6.3). When an
+engagement requests it, the skill collects these records as management
+evidence (ME-1 to ME-10), with change records tested against a sample
+drawn from CloudTrail. They're reported alongside the audit result, never
+as part of it. See `management-evidence.md`.
+
 ## Sources
 
 - [ISO 27001 Annex A Controls List: All 93 Controls by Theme — gaicc.org](https://gaicc.org/blog/iso-27001-annex-a-controls-list/)

@@ -4,7 +4,7 @@ Description: >
   Grants access to the ViewOnlyAccess and SecurityAudit managed job functions in the target account. Deploy only in a single region.
   Last updated at 2026-12-01 by phillips.james@gmail.com'
 Metadata:
-  Version: "3.3"
+  Version: "3.4"
 Parameters:
   Contact:
     Type: String
@@ -182,8 +182,11 @@ Resources:
               - Effect: Allow
                 Action:
                 - cloudtrail:ListEventDataStores
+                - cloudtrail:LookupEvents
                 Resource: "*"
                 Sid: CloudTrail
+                # LookupEvents reads CloudTrail event history: the audit skill's collector
+                # samples recent security-relevant changes from it for management evidence.
               - Effect: Allow
                 Action:
                 - sts:GetCallerIdentity

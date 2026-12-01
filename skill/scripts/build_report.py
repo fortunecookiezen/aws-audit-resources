@@ -42,7 +42,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 try:
     from docx import Document
@@ -59,6 +59,7 @@ except ImportError:
 from run_checks import CHECKS_META, REGION_LEVEL_CHECKS, _region_inventory, parse_operating_regions
 from remediation_tracker import REGION_CHECK, write_tracker
 from tool_version import tool_version, version_problem
+import management_evidence as me
 
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHECK_CATALOG = os.path.join(SKILL_DIR, "references", "check-catalog.md")
@@ -84,7 +85,7 @@ OUT_OF_SCOPE = (
 METADATA_KEYS = [
     "Report Status", "Report Variant Note", "Auditor Name", "Auditor Title",
     "Auditor Organization", "Auditor Contact", "Account/Engagement Owner", "Primary Contact",
-    "Operating Regions",
+    "Operating Regions", "Management Evidence", "Trust Services Categories",
 ]
 REQUIRED_MILESTONES = ["Test Start", "Test Completion", "Findings Draft", "Findings Review", "Findings Completion"]
 NOT_PROVIDED = "Not provided"
@@ -473,6 +474,11 @@ def build_executive_summary(doc, ctx):
             "No operating regions were declared for this engagement, so every collected region was treated as "
             "one the client operates in."
         )
+    if ctx.get("management_evidence"):
+        doc.add_paragraph(
+            f"Management evidence: {management_evidence_summary(ctx['management_evidence'])}. It is assessed "
+            "separately from the audit result (see Management Evidence)."
+        )
     rows = [("Failed findings", s.get("failed", 0))]
     rows += [(f"    {sev}", by_sev.get(sev, 0)) for sev in SEVERITY_ORDER]
     rows += [
@@ -555,16 +561,19 @@ def build_management_matters(doc, ctx, number):
     """Accepted Lows, expected administrators and Informational findings:
     what management is told about rather than asked to fix."""
     m = management_matters(ctx)
-    if not any(m.values()):
+    evidence_matters = management_evidence_matters(ctx)
+    if not any(m.values()) and not evidence_matters:
         return False
     doc.add_heading(f"{number}. Matters Communicated to Management", level=1)
     doc.add_paragraph(
         "These items don't prevent a passing result, but management should know about them: risks it has "
         "accepted instead of fixing, administrator access that exists by design, documented emergency use of "
-        "the root user, and informational findings. "
+        "the root user, and informational findings"
+        + (", and management evidence that is missing or out of date" if evidence_matters else "") + ". "
         f"The same items are in the management letter ({ctx['letter_name']}) for sign-off."
     )
     add_management_tables(doc, m)
+    add_management_evidence_matters(doc, evidence_matters)
     return True
 
 
@@ -643,6 +652,92 @@ def add_management_tables(doc, m):
                   font_size=8)
 
 
+ME_STATUS_FILL = {me.CURRENT: "2E7D32", me.PROVIDED: "2E7D32", me.OUT_OF_DATE: "BF8F00", me.PARTIAL: "BF8F00",
+                  me.NOT_PROVIDED: "C00000", me.NOT_VERIFIED: "C00000", me.NOT_APPLICABLE: "7F7F7F"}
+
+
+def management_evidence_context(meta, framework, summary, snapshot, path, engagement_dir):
+    """(evidence dict or None, warnings). None when the engagement hasn't
+    asked for management evidence, or the framework has no use for it."""
+    if not me.is_requested(meta.get("Management Evidence")):
+        return None, []
+    if framework not in me.FRAMEWORKS + ("all",):
+        return None, [f"Management Evidence is Requested, but it applies to SOC 2 and ISO 27001 only, not "
+                      f"{FRAMEWORK_NAMES.get(framework, framework)}; the section is left out."]
+    categories, warnings = me.parse_categories(meta.get("Trust Services Categories"))
+    path = path or os.path.join(engagement_dir, me.FILENAME)
+    as_of = me._parse_date(str(summary.get("collected_at") or "")[:10]) or date.today()
+    rows, sample_rows, w = me.evaluate(path, framework, categories, as_of, (snapshot or {}).get("support"))
+    return {"rows": rows, "sample_rows": sample_rows, "categories": categories, "as_of": as_of.isoformat(),
+            "path": path if os.path.exists(path) else None}, warnings + w
+
+
+def management_evidence_summary(ev):
+    counted = [r for r in ev["rows"] if r["status"] != me.NOT_APPLICABLE]
+    current = sum(1 for r in counted if r["status"] == me.CURRENT)
+    return f"{current} of {len(counted)} requested item(s) current"
+
+
+def build_management_evidence(doc, ctx, number):
+    ev = ctx.get("management_evidence")
+    if not ev:
+        return False
+    doc.add_heading(f"{number}. Management Evidence", level=1)
+    cats = ", ".join(ev["categories"])
+    doc.add_paragraph(
+        "Records showing that the organization's security processes operate: policy approval, risk assessment, "
+        "access reviews, vendor reviews, change control, incident response and training. They are assessed "
+        "separately from the audit result, which they don't change; anything missing or out of date is a matter "
+        f"for management. Each record is judged as of the data collection date ({ev['as_of']})"
+        + (f", and against the Trust Services Categories in scope: {cats}." if ctx["framework"] != "iso27001"
+           else ".")
+        + f" Summary: {management_evidence_summary(ev)}."
+    )
+    crit = {"soc2": "SOC 2", "iso27001": "ISO 27001", "all": "Criteria"}.get(ctx["framework"], "Criteria")
+    table = add_table(doc, ["Item", crit, "Status", "Record date", "Document", "Notes"],
+                      [(f"{r['id']} {r['title']}", r["criteria"], r["status"], r["record_date"] or "-",
+                        r["document"] or "-",
+                        "; ".join(x for x in (r["detail"], r["period"] and f"period {r['period']}") if x))
+                       for r in ev["rows"]],
+                      [1.3, 0.9, 0.7, 0.7, 1.4, 1.5], font_size=7)
+    for i, r in enumerate(ev["rows"], 1):
+        shade_cell(table.rows[i].cells[2], ME_STATUS_FILL.get(r["status"], LIGHT_FILL))
+        set_cell_text(table.rows[i].cells[2], r["status"], bold=True, color="FFFFFF", size=7)
+    if ev["sample_rows"]:
+        doc.add_heading("Change sample (ME-6)", level=2)
+        doc.add_paragraph("Security-relevant changes drawn from CloudTrail event history. Changes that can turn "
+                          "off or weaken a control, and changes made by root, are always sampled; the rest are a "
+                          "random sample spread across the kinds of change.")
+        add_table(doc, ["Time (UTC)", "Change", "Made by", "Resource(s)", "Record", "Status"],
+                  [(s["event"]["event_time"][:16].replace("T", " "),
+                    f"{s['event']['event_name']} ({s['event']['event_source'].split('.')[0]}, {s['event']['region']})",
+                    (s["event"].get("principal") or "-")
+                    + (", access key without MFA" if s["event"].get("credential") == "long-term access key"
+                       and not s["event"].get("mfa_authenticated") else ""),
+                    ", ".join(s["event"].get("resources") or []) or "-",
+                    "; ".join(x for x in (s["document"], s["detail"]) if x) or "-", s["status"])
+                   for s in ev["sample_rows"]],
+                  [0.8, 1.3, 1.2, 1.2, 1.4, 0.6], font_size=7)
+    return True
+
+
+def management_evidence_matters(ctx):
+    ev = ctx.get("management_evidence")
+    return [r for r in ev["rows"] if r["status"] in me.MATTERS] if ev else []
+
+
+def add_management_evidence_matters(doc, rows):
+    if not rows:
+        return
+    doc.add_heading("Management evidence missing or out of date", level=2)
+    doc.add_paragraph("Records the audit requested to show security processes operate, which were not provided, "
+                      "could not be verified, or are older than their review period. They don't affect the audit "
+                      "result.")
+    add_table(doc, ["Item", "Criteria", "Status", "Notes"],
+              [(f"{r['id']} {r['title']}", r["criteria"], r["status"], r["detail"] or "-") for r in rows],
+              [1.6, 1.1, 0.8, 3.0], font_size=8)
+
+
 def letter_filename(account_id, framework, label, status):
     return output_filename(account_id, framework, label, status).replace(
         f"_{status}.docx", f"_management-letter_{status}.docx")
@@ -676,15 +771,19 @@ def build_management_letter(ctx, out_path):
         "This letter lists the matters below because, although they don't prevent a passing result, management "
         "should be aware of them and accept responsibility for them: findings management has risk-accepted "
         "instead of remediating, administrator access that exists by design, documented emergency use of the "
-        "root user, and informational findings. "
-        "Accepted risks should be reviewed by the date shown."
+        "root user, and informational findings"
+        + (", and management evidence that was requested but is missing or out of date"
+           if management_evidence_matters(ctx) else "")
+        + ". Accepted risks should be reviewed by the date shown."
     )
     add_conditions(doc, ctx, ar)
     m = management_matters(ctx)
+    evidence_matters = management_evidence_matters(ctx)
     if any(m.values()):
         add_management_tables(doc, m)
-    elif not ar.get("conditions"):
+    elif not ar.get("conditions") and not evidence_matters:
         doc.add_paragraph("There are no accepted, by-design or informational items to report.")
+    add_management_evidence_matters(doc, evidence_matters)
     doc.add_heading("Acknowledgement", level=2)
     if ar.get("conditions"):
         doc.add_paragraph("I have read the matters above and acknowledge them on behalf of management, and I "
@@ -1081,6 +1180,10 @@ def build_appendix(doc, ctx):
     add_bullet(doc, f"{ctx['tracker_name']} (one row per failing or accepted finding, and per resource outside "
                     "the operating regions; kept with this report as the record of how each was handled)",
                bold_prefix="Remediation tracker: ")
+    if ctx.get("management_evidence"):
+        ev = ctx["management_evidence"]
+        add_bullet(doc, os.path.basename(ev["path"]) if ev["path"] else "not provided",
+                   bold_prefix="Management evidence file: ")
     versions = tool_versions(ctx)
     if len(set(versions.values())) == 1:
         add_bullet(doc, f"{versions['collection']} (collection, checks and report)", bold_prefix="Tool version: ")
@@ -1381,6 +1484,8 @@ def build(args):
         "tracker_name": tracker_filename(summary.get("account_id"), framework, args.label),
         "letter_name": letter_filename(summary.get("account_id"), framework, args.label, meta["Report Status"]),
     }
+    ctx["management_evidence"], evidence_warnings = management_evidence_context(
+        meta, framework, summary, snapshot, args.management_evidence, engagement_dir)
     out_dir = args.out_dir or engagement_dir
     tracker_path = os.path.join(out_dir, ctx["tracker_name"])
     previous = previous_tracker(args, out_dir, tracker_path)
@@ -1395,7 +1500,10 @@ def build(args):
         number += 1
     build_passing(doc, ctx, number)
     build_detailed(doc, ctx, number + 1)
-    build_management_matters(doc, ctx, number + 2)
+    number += 2
+    if build_management_matters(doc, ctx, number):
+        number += 1
+    build_management_evidence(doc, ctx, number)
     build_region_resources_appendix(doc, ctx)
     build_appendix(doc, ctx)
 
@@ -1407,7 +1515,7 @@ def build(args):
     letter_path = os.path.join(out_dir, ctx["letter_name"])
     build_management_letter(ctx, letter_path)
     tracker_notes.insert(1, f"Wrote {letter_path}.")
-    return out_path, tracker_notes, (snapshot_warnings + date_warnings(ctx) + tool_version_warnings(ctx)
+    return out_path, tracker_notes, (snapshot_warnings + evidence_warnings + date_warnings(ctx) + tool_version_warnings(ctx)
                                      + finalization_warnings(ctx) + operating_regions_warnings(ctx, engagement_path))
 
 
@@ -1436,6 +1544,9 @@ def main():
     parser.add_argument("--data-source", default="Live AWS API collection via collect_aws_data.py (read-only audit role)",
                         help="how the snapshot was produced, for the methodology appendix")
     parser.add_argument("--out-dir", help="output directory (default: the findings file's directory)")
+    parser.add_argument("--management-evidence",
+                        help=f"{me.FILENAME}, read when engagement-info.md has 'Management Evidence: Requested' "
+                             "(default: next to the findings file)")
     parser.add_argument("--previous-tracker",
                         help="remediation tracker CSV to carry Owner, Disposition and the other filled-in "
                              "columns forward from (default: this build's tracker if it exists, else the newest "

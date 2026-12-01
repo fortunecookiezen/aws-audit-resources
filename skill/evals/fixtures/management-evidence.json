@@ -1,0 +1,87 @@
+{
+  "items": [
+    {
+      "id": "ME-1",
+      "document": "evidence/management/isp-approval-record-20260310.txt",
+      "sha256": "dc4161f8e2c7018865d42719cf0c4bd5e8bcfebc6049804fb518037503570d5c",
+      "record_date": "2026-03-10",
+      "owner": "Head of Engineering",
+      "note": "Policy v3.2 approved by the CEO"
+    },
+    {
+      "id": "ME-2",
+      "document": "evidence/management/risk-assessment-20250601.txt",
+      "sha256": "8a4063a278fc696460d6378ace1210c2c28c08a460e13a529b95849e90f9b772",
+      "record_date": "2025-06-01",
+      "owner": "Head of Engineering"
+    },
+    {
+      "id": "ME-3",
+      "document": "evidence/management/access-review-20260115.txt",
+      "sha256": "385e1b2766f1fc3b55b73a7d09725e57642769eec543141c90e2d8039cafc18d",
+      "record_date": "2026-01-15",
+      "owner": "Head of Engineering",
+      "period_days": 183,
+      "period_source": "Information Security Policy v3.2, section 7.5.5 (every six months)"
+    },
+    {
+      "id": "ME-4",
+      "document": "evidence/management/aws-soc2-cuec-review-20260402.txt",
+      "sha256": "e685111595f9476129fabbf51b24df8fdfb0f8c8b80a0e1afd5190c60fc68ad0",
+      "record_date": "2026-04-02",
+      "owner": "Compliance Lead"
+    },
+    {
+      "id": "ME-5",
+      "status": "not_provided",
+      "note": "No review of the analytics vendor's role yet."
+    },
+    {
+      "id": "ME-6",
+      "sample": "evidence/management/change-sample-20260820.json",
+      "sample_sha256": "46f8975f22a8c82fa81d954587ad00874af4772742ecf87a39d5c6c35a750a20",
+      "records": [
+        {
+          "event_id": "0f1e2d3c-0000-4000-8000-000000000002",
+          "document": "evidence/management/change-ACME-488.txt",
+          "sha256": "ff4996275a4477cdab9a68d088323d30f49f30f3020e6d250ffbd12090cc93ea",
+          "record_date": "2026-06-10",
+          "ticket": "ACME-488"
+        },
+        {
+          "event_id": "0f1e2d3c-0000-4000-8000-000000000003",
+          "status": "not_provided",
+          "note": "No change record: Security Hub was turned off to stop finding notifications during a migration."
+        },
+        {
+          "event_id": "0f1e2d3c-0000-4000-8000-000000000004",
+          "document": "evidence/management/change-ACME-480.txt",
+          "sha256": "b50be2425c1c3929b73001fa208bca6116e71a6824968092fd3aacd98d4a3978",
+          "record_date": "2026-06-20",
+          "ticket": "ACME-480"
+        }
+      ]
+    },
+    {
+      "id": "ME-7",
+      "document": "evidence/management/incident-response-plan-and-tabletop-20260512.txt",
+      "sha256": "ef20860d51823dfa99048431cac75558862b23977d8f59cb61cfa0ebe36c2d78",
+      "record_date": "2026-05-12",
+      "owner": "Head of Engineering"
+    },
+    {
+      "id": "ME-8",
+      "document": "evidence/management/restore-test-20260630.txt",
+      "sha256": "cd081b244d559a5f01c8e29b71e3dd952a64a65d5fc8f1ef71c5557281d9beec",
+      "record_date": "2026-06-30",
+      "owner": "Platform Lead"
+    },
+    {
+      "id": "ME-10",
+      "document": "evidence/management/awareness-training-20260228.txt",
+      "sha256": "183b7a2f45112b0c421d4bb7e217cb07ddde878c4306553d4ff25a4e6f0ea100",
+      "record_date": "2026-02-28",
+      "owner": "People Operations"
+    }
+  ]
+}

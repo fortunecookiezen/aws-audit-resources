@@ -24,6 +24,8 @@ before filling the file in.*
 - Pass Criteria:
 - Below-Threshold Findings:
 - Conditional Pass:
+- Management Evidence: Requested
+- Trust Services Categories: Security
 - Auditor Name:
 - Auditor Title:
 - Auditor Organization:
@@ -72,6 +74,20 @@ before filling the file in.*
   PASS WITH CONDITIONS, and the plan's due date is a commitment management
   signs in the management letter. Agree it with the client like the
   settings above.*
+- *`Management Evidence`: `Requested` asks the client for the records that
+  show its security processes operate (access reviews, risk assessment,
+  vendor reviews, change records for a sample of CloudTrail changes,
+  incident response, training) and reports them in their own section and
+  in the management letter. Informational only: it never changes the audit
+  result. It applies to SOC 2 and ISO 27001; for CIS or Well-Architected,
+  leave it blank. Blank or absent means not requested. Agree it at kickoff
+  and don't turn it on part way through an engagement. See
+  `management-evidence.md`.*
+- *`Trust Services Categories` (SOC 2 only) lists the categories in the
+  SOC 2 scope, comma-separated: `Security` (always included),
+  `Availability`, `Confidentiality`, `Processing Integrity`, `Privacy`.
+  With `Availability`, management evidence also asks for the backup
+  restore test and BC/DR plan (ME-8, ME-9).*
 - *`Auditor Name/Title/Organization/Contact` identify who performed the
   audit and produced the report - printed as a "Prepared By" block on the
   cover page. `Auditor Contact` is email and/or phone, whichever the auditor
