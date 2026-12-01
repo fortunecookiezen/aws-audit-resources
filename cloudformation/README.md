@@ -48,14 +48,16 @@ It also grants a supplemental inline read-only policy (`SupplementalReadOnlyAcce
 - `iam:ListOrganizationsFeatures` only succeeds when called from the Organizations **management account** or an account delegated as IAM's trusted administrator; from a plain member account it fails with `AccountNotManagementOrDelegatedAdministrator`, which the collector treats as expected rather than an error. When it does succeed, it tells the skill whether root credentials are centrally managed via AWS Organizations, so a root user with its credentials deliberately removed org-wide isn't flagged as if it were simply unsecured.
 - `iam:ListEntitiesForPolicy` lets the collector record which specific roles/users/groups hold each admin-wildcard (`Action:*`, `Resource:*`) policy, so the skill can flag the actual principal by name instead of just the policy, and a named break-glass/admin role can be excepted without hiding every other attachment.
 
-None of these three grant write access or let the role query any other account's data.
+None of these three grant write access or let the role query any other account's data. See [`skill/references/exceptions-and-exclusions.md`](../skill/references/exceptions-and-exclusions.md) for how the skill uses this.
 
 A `ConsoleReadOnly` Sid (template version 3.3) lets an auditor use the console's Account settings page and see the account's AWS Support plan without permission errors:
 
 - `uxc:GetAccountColor`, `uxc:GetAccountCustomizations`, `uxc:ListServices`, `resource-explorer-2:ListIndexes`, `resource-explorer-2:Search` and `action-recommendations:ListRecommendedActions` are the read-only actions from the AWS managed policy `AWSManagementConsoleBasicUserAccess`, which the console asks for on Account settings. Five read-only `notifications:` actions from the same policy are added to `NotificationsReadOnly`.
-- `support:DescribeSupportLevel` and `supportplans:GetSupportPlan` let the console show the account's support plan; `support:DescribeSeverityLevels` answers the same question through the Support API (it fails with `SubscriptionRequiredException` on the Basic plan).
+- `support:DescribeSupportLevel` and `supportplans:GetSupportPlan` let the console show the account's support plan; `support:DescribeSeverityLevels` answers the same question through the Support API, and is what the skill's collector calls (it fails with `SubscriptionRequiredException` on the Basic and Developer plans).
 
-The rest of `AWSManagementConsoleBasicUserAccess` is deliberately not granted, and the managed policy itself isn't attached: its `cloudshell:` actions create and start CloudShell environments and sessions, and its `q:` actions start Amazon Q conversations. An audit role must not create anything in the account it audits. See [`skill/references/exceptions-and-exclusions.md`](../skill/references/exceptions-and-exclusions.md) for how the skill uses this.
+The rest of `AWSManagementConsoleBasicUserAccess` is deliberately not granted, and the managed policy itself isn't attached: its `cloudshell:` actions create and start CloudShell environments and sessions, and its `q:` actions start Amazon Q conversations. An audit role must not create anything in the account it audits.
+
+`cloudtrail:LookupEvents` was added to the `CloudTrail` Sid (template version 3.4) so the audit skill's collector can read CloudTrail event history, from which it samples recent security-relevant changes for management evidence (see [`skill/references/management-evidence.md`](../skill/references/management-evidence.md)). `job-function/ViewOnlyAccess` may already grant it; it's listed explicitly so the sample doesn't depend on that.
 
 ### Trust policy (security-audit-role)
 

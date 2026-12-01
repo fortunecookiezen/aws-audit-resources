@@ -42,7 +42,7 @@ A private engagement repository must be private and must not be a fork of this r
    git -C "$AUDIT_DIR" init   # private engagement repository only
    ```
 
-   `engagement-info.md`, the completed `documentation-request-response.md` (or `.pdf`), its supporting `evidence/` attachments, and `exceptions.json` all go here before the first snapshot is taken. Client policy documents, such as the Information Security Policy requested in §5 of the documentation request, go under `evidence/policies/`. They're the client's internal documents: handle them like the rest of the evidence, never in this repo.
+   `engagement-info.md`, the completed `documentation-request-response.md` (or `.pdf`), its supporting `evidence/` attachments, and `exceptions.json` all go here before the first snapshot is taken. Client policy documents, such as the Information Security Policy requested in §5 of the documentation request, go under `evidence/policies/`, and management evidence records (§6, when requested: access reviews, risk assessments, change records, and the auditor's change sample) under `evidence/management/`, with `management-evidence.json` beside `exceptions.json` (see `management-evidence.md`). They're the client's internal documents: handle them like the rest of the evidence, never in this repo.
 
 4. **Run the audit into that directory.** From the tool checkout's `skill/` directory, assume the role, then:
 

@@ -6,8 +6,9 @@ Collects data for the six core audit areas (IAM, MFA, S3, CloudTrail/logging,
 Security Groups/VPC, root account), plus detection and monitoring services
 (GuardDuty, Security Hub, Inspector, IAM Access Analyzer, AWS Config,
 CloudWatch Logs), databases (RDS, DynamoDB, ElastiCache), encryption and
-secrets (KMS, Secrets Manager, EBS, SNS topic policies), ECR and the log
-destinations of CloudFront WAF web ACLs, via boto3,
+secrets (KMS, Secrets Manager, EBS, SNS topic policies), ECR, the log
+destinations of CloudFront WAF web ACLs, the AWS Support plan and recent
+security-relevant changes from CloudTrail event history, via boto3,
 and writes a single JSON snapshot that scripts/run_checks.py can evaluate
 against a chosen compliance framework. Regional services are collected from
 the same regions as EC2/VPC (--regions or --all-regions).
@@ -61,6 +62,11 @@ Output schema (top level):
       "ecr": {"registries": [{"region", "scan_type", "rules"}], "repositories": [...]},
       "sns": {"topics": [{"region", "name", "kms_master_key_id", "public_policy"}]},
       "wafv2": {"cloudfront_logging": [{"web_acl_arn", "web_acl_name", "log_destinations"}]},
+      "support": {"plan", "api_available", "severity_levels"},
+      "change_events": {"start", "end", "limit", "events": [{"event_id", "event_time", "event_name",
+                        "event_source", "region", "principal", "principal_arn", "identity_type",
+                        "credential", "mfa_authenticated", "source_ip", "resources", "error_code"}],
+                        "truncated": [{"event_name", "region", "limit"}]},
       "collection_errors": [
         {"section": "ec2", "call": "describe_vpcs(us-east-1)",
          "operation": "describe_vpcs", "region": "us-east-1",
@@ -94,12 +100,13 @@ import json
 import re
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from tool_version import tool_version, version_problem
 
 try:
     import boto3
+    from botocore.config import Config
     from botocore.exceptions import BotoCoreError, ClientError
 except ImportError:
     print("boto3 is required: activate a venv and run pip install -r requirements.txt (from the skill/ directory)", file=sys.stderr)
@@ -951,6 +958,124 @@ def collect_wafv2(session):
 # Data stores, keys and secrets
 # ---------------------------------------------------------------------------
 
+def collect_support(session):
+    """The account's AWS Support plan, for the management evidence section
+    (informational, never a finding). The Support API answers only on
+    Business, Enterprise On-Ramp and Enterprise; on Basic and Developer it
+    refuses with SubscriptionRequiredException, which is the answer, not an
+    error. The "critical" severity exists only on Enterprise On-Ramp and
+    Enterprise."""
+    support = session.client("support", region_name="us-east-1")
+    try:
+        levels = [lvl.get("code") for lvl in support.describe_severity_levels(language="en").get("severityLevels", [])]
+    except ClientError as e:
+        error = e.response.get("Error", {})
+        if error.get("Code") == "SubscriptionRequiredException":
+            return {"plan": "Basic or Developer", "api_available": False, "severity_levels": []}
+        _record_error("describe_severity_levels", error.get("Code", "Unknown"), error.get("Message", str(e)),
+                      "us-east-1")
+        return {"plan": None, "api_available": None, "severity_levels": []}
+    except BotoCoreError as e:
+        _record_error("describe_severity_levels", type(e).__name__, str(e), "us-east-1")
+        return {"plan": None, "api_available": None, "severity_levels": []}
+    plan = "Enterprise On-Ramp or Enterprise" if "critical" in levels else "Business"
+    return {"plan": plan, "api_available": True, "severity_levels": levels}
+
+
+# Security-relevant changes looked up in CloudTrail event history for the
+# management evidence change sample (ME-6). IAM is global: its events are
+# recorded in us-east-1 only. The rest are looked up in every collected
+# region. Event history holds 90 days of management events.
+CHANGE_EVENTS_GLOBAL = (
+    "CreateUser", "DeleteUser", "CreateLoginProfile", "CreateAccessKey", "AddUserToGroup",
+    "AttachUserPolicy", "AttachGroupPolicy", "AttachRolePolicy", "PutUserPolicy", "PutGroupPolicy",
+    "PutRolePolicy", "CreatePolicyVersion", "UpdateAssumeRolePolicy", "CreateRole", "DeactivateMFADevice",
+    "DeleteVirtualMFADevice", "UpdateAccountPasswordPolicy", "DeleteAccountPasswordPolicy",
+)
+CHANGE_EVENTS_REGIONAL = (
+    "DeleteDetector", "UpdateDetector", "DisassociateFromAdministratorAccount",
+    "DisableSecurityHub", "BatchDisableStandards", "Disable",
+    "StopConfigurationRecorder", "DeleteConfigurationRecorder", "DeleteDeliveryChannel",
+    "StopLogging", "DeleteTrail", "UpdateTrail", "PutEventSelectors", "DeleteAnalyzer",
+    "AuthorizeSecurityGroupIngress", "DisableEbsEncryptionByDefault",
+    "PutBucketPolicy", "DeleteBucketPublicAccessBlock", "PutBucketPublicAccessBlock", "DeleteBucketEncryption",
+    "ScheduleKeyDeletion", "DisableKey", "DisableKeyRotation",
+)
+CHANGE_EVENTS_LIMIT = 100  # most recent events kept per event name and region
+CHANGE_EVENTS_DAYS = 90
+
+
+def _change_event(raw, region):
+    detail = {}
+    try:
+        detail = json.loads(raw.get("CloudTrailEvent") or "{}")
+    except ValueError:
+        pass
+    identity = detail.get("userIdentity") or {}
+    issuer = ((identity.get("sessionContext") or {}).get("sessionIssuer") or {})
+    key = identity.get("accessKeyId") or ""
+    mfa = ((identity.get("sessionContext") or {}).get("attributes") or {}).get("mfaAuthenticated")
+    principal = raw.get("Username") or identity.get("userName") or issuer.get("userName") or identity.get("type")
+    return {
+        "event_id": raw.get("EventId"),
+        "event_time": _iso(raw.get("EventTime")),
+        "event_name": raw.get("EventName"),
+        "event_source": raw.get("EventSource") or detail.get("eventSource"),
+        "region": detail.get("awsRegion") or region,
+        "principal": principal,
+        "principal_arn": identity.get("arn"),
+        "identity_type": identity.get("type"),
+        "credential": "long-term access key" if key.startswith("AKIA") else ("temporary" if key else None),
+        "mfa_authenticated": None if mfa is None else str(mfa).lower() == "true",
+        "source_ip": detail.get("sourceIPAddress"),
+        "resources": [r.get("ResourceName") for r in raw.get("Resources") or [] if r.get("ResourceName")],
+        "error_code": detail.get("errorCode"),
+    }
+
+
+def collect_change_events(session, regions):
+    """Security-relevant changes from CloudTrail event history (the last 90
+    days), for the change sample. Looked up one event name at a time:
+    LookupEvents takes a single attribute, and a lookup by event source
+    would page through every read call too. Event history allows two
+    lookups a second per region, so the client retries with backoff."""
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=CHANGE_EVENTS_DAYS)
+    out = {"start": _iso(start), "end": _iso(end), "limit": CHANGE_EVENTS_LIMIT, "events": [], "truncated": []}
+    config = Config(retries={"max_attempts": 10, "mode": "adaptive"})
+    plan = [("us-east-1", CHANGE_EVENTS_GLOBAL)] + [(r, CHANGE_EVENTS_REGIONAL) for r in regions]
+    seen = set()
+    for region, names in plan:
+        ct = session.client("cloudtrail", region_name=region, config=config)
+        for name in names:
+            label = f"lookup_events({name}, {region})"
+            try:
+                pages = ct.get_paginator("lookup_events").paginate(
+                    LookupAttributes=[{"AttributeKey": "EventName", "AttributeValue": name}],
+                    StartTime=start, EndTime=end,
+                    PaginationConfig={"MaxItems": CHANGE_EVENTS_LIMIT + 1, "PageSize": 50},
+                )
+                raws = [e for page in pages for e in page.get("Events", [])]
+            except ClientError as e:
+                error = e.response.get("Error", {})
+                _record_error(label, error.get("Code", "Unknown"), error.get("Message", str(e)), region)
+                if error.get("Code") in ("AccessDenied", "AccessDeniedException", "UnauthorizedOperation"):
+                    return out  # every other lookup would fail the same way
+                continue
+            except BotoCoreError as e:
+                _record_error(label, type(e).__name__, str(e), region)
+                break  # the region is unreachable; move on to the next
+            if len(raws) > CHANGE_EVENTS_LIMIT:
+                out["truncated"].append({"event_name": name, "region": region, "limit": CHANGE_EVENTS_LIMIT})
+                raws = raws[:CHANGE_EVENTS_LIMIT]
+            for raw in raws:
+                if raw.get("EventId") not in seen:
+                    seen.add(raw.get("EventId"))
+                    out["events"].append(_change_event(raw, region))
+    out["events"].sort(key=lambda e: (e["event_time"] or "", e["event_id"] or ""))
+    return out
+
+
 def collect_rds(session, regions):
     out = {"instances": [], "clusters": [], "snapshots": []}
     for region in regions:
@@ -1245,6 +1370,9 @@ def main():
     parser.add_argument("--regions", help="comma-separated list of regions (default: caller's configured region)")
     parser.add_argument("--all-regions", action="store_true", help="collect regional data (EC2/VPC and every regional service) from every enabled region")
     parser.add_argument("-o", "--output", default="snapshot.json", help="output JSON file path")
+    parser.add_argument("--no-change-events", action="store_true",
+                        help="skip the CloudTrail change-event lookups used for the management evidence change "
+                             "sample (ME-6); they take a few minutes with --all-regions")
     args = parser.parse_args()
 
     version = tool_version()
@@ -1323,10 +1451,16 @@ def main():
         ("ecr", "ECR", lambda: collect_ecr(session, regions)),
         ("sns", "SNS", lambda: collect_sns(session, regions)),
         ("wafv2", "WAF (CloudFront web ACL logging)", lambda: collect_wafv2(session)),
+        ("support", "AWS Support plan", lambda: collect_support(session)),
     ):
         print(f"Collecting {label}...", file=sys.stderr)
         CURRENT_SECTION = section
         snapshot[section] = collect()
+
+    if not args.no_change_events:
+        print("Collecting CloudTrail change events (management evidence change sample)...", file=sys.stderr)
+        CURRENT_SECTION = "change_events"
+        snapshot["change_events"] = collect_change_events(session, regions)
 
     snapshot["collection_errors"] = COLLECTION_ERRORS
 

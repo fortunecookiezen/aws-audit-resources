@@ -157,7 +157,39 @@ the policy isn't used.*
 | Any other periods for specific secrets or kinds of secret (for example vendor API tokens), with the secrets they cover and the section | |
 | How manual rotation is done and recorded (runbook or procedure, owner) | |
 
-## 6. Security and compliance contacts
+## 6. Management evidence
+
+*(Auditor: include this section only when the engagement requests
+management evidence, a SOC 2 or ISO 27001 audit with `Management
+Evidence: Requested` in `engagement-info.md`; otherwise delete it and
+renumber the sections after it. For SOC 2, delete rows ME-8 and ME-9
+unless Availability is in scope. See `management-evidence.md`. Attach the
+change sample (`change-sample-<YYYYMMDD>.md`) for ME-6, or send it as soon
+as the first snapshot is collected.)*
+
+*These are the records that show your security processes operate. Attach
+each one under `evidence/management/` and give its file name, and the date
+of the record itself (when the review, test or approval happened, not
+when you sent it). They don't affect the audit result; anything missing or
+out of date is reported to management. If a record doesn't exist, write
+"None" and say why, rather than sending a policy or procedure in its
+place: the procedure for an access review isn't a record that one was
+done.*
+
+| ID | Record requested | File name (under evidence/management/) | Date of record (YYYY-MM-DD) | Owner | Notes |
+|---|---|---|---|---|---|
+| ME-1 | Approval and review record for the current Information Security Policy version: who approved it, and when it was last reviewed | | | | |
+| ME-2 | The most recent risk assessment, and the record of its review | | | | |
+| ME-3 | The most recent review of access to the AWS account: who reviewed it, when, what was found and what was changed. If your policy sets how often, give the section | | | | |
+| ME-4 | Your review of AWS's current SOC 2 report (from AWS Artifact), with each complementary user entity control (CUEC) it lists mapped to your own control | | | | |
+| ME-5 | The risk review of each third party with access to the AWS account (the vendor roles in section 3). If your policy sets how often, give the section | | | | |
+| ME-6 | The change record (request, approval, and testing where applicable) for each change listed in the attached change sample. Fill in the sample's last column | *(see the change sample)* | | | |
+| ME-7 | The incident response plan, its escalation contacts (including how AWS Support is engaged), and the record of its most recent test or tabletop exercise | | | | |
+| ME-8 | The record of the most recent test restore of a production system from backup | | | | |
+| ME-9 | The business continuity / disaster recovery plan, and the record of its most recent test | | | | |
+| ME-10 | Records showing that everyone with access to the AWS account completed security awareness training in the last year | | | | |
+
+## 7. Security and compliance contacts
 
 | Role | Name | Contact |
 |---|---|---|
@@ -165,7 +197,7 @@ the policy isn't used.*
 | Security contact | | |
 | Compliance/audit contact | | |
 
-## 7. Sign-off
+## 8. Sign-off
 
 By completing this document, I confirm the information above is accurate
 to the best of my knowledge as of the response date, and understand that

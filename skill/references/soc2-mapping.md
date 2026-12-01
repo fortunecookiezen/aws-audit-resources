@@ -335,6 +335,22 @@ the region.
 
 ---
 
+## 12. Management evidence (process controls)
+
+The sections above cover what the AWS configuration shows. A SOC 2
+examination also tests whether the processes behind it operate, which no
+snapshot can show: policy approval (CC1.1, CC5.3), risk assessment
+(CC3.1–CC3.4), access reviews (CC6.2, CC6.3), vendor and cloud provider
+reviews including AWS's own SOC 2 report and its CUECs (CC9.2), change
+management (CC8.1), incident response (CC7.3–CC7.5), awareness training
+(CC1.4, CC2.2) and, with Availability in scope, backup restore tests and
+BC/DR (A1.2, A1.3, CC9.1). SOC 2 doesn't require any particular AWS
+Support plan; it matters only where the incident response plan relies on
+escalating to AWS. When an engagement requests it, the skill collects these
+records as management evidence (ME-1 to ME-10), with change records tested
+against a sample drawn from CloudTrail. They're reported alongside the
+audit result, never as part of it. See `management-evidence.md`.
+
 ## Sources
 
 - [Secureframe — SOC 2 Common Criteria](https://secureframe.com/hub/soc-2/common-criteria)

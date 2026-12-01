@@ -167,8 +167,10 @@ data "aws_iam_policy_document" "supplemental_read_only" {
   }
 
   statement {
+    # LookupEvents reads CloudTrail event history: the audit skill's collector
+    # samples recent security-relevant changes from it for management evidence.
     sid       = "CloudTrail"
-    actions   = ["cloudtrail:ListEventDataStores"]
+    actions   = ["cloudtrail:ListEventDataStores", "cloudtrail:LookupEvents"]
     resources = ["*"]
   }
 
