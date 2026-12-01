@@ -77,7 +77,32 @@ data "aws_iam_policy_document" "supplemental_read_only" {
       "notifications:ListNotificationConfigurations",
       "notifications:ListNotificationEvents",
       "notifications:ListNotificationHubs",
+      "notifications:GetFeatureOptInStatus",
+      "notifications:GetManagedNotificationChildEvent",
+      "notifications:GetManagedNotificationEvent",
+      "notifications:ListManagedNotificationChildEvents",
+      "notifications:ListManagedNotificationEvents",
       "notifications:ListTagsForResource",
+    ]
+    resources = ["*"]
+  }
+
+  # The read-only part of AWSManagementConsoleBasicUserAccess, which the
+  # console asks for on Account settings, plus the support plan level. Its
+  # CloudShell and Amazon Q actions are deliberately left out: they create
+  # environments, sessions and conversations, and an audit role must not write.
+  statement {
+    sid = "ConsoleReadOnly"
+    actions = [
+      "action-recommendations:ListRecommendedActions",
+      "resource-explorer-2:ListIndexes",
+      "resource-explorer-2:Search",
+      "support:DescribeSeverityLevels",
+      "support:DescribeSupportLevel",
+      "supportplans:GetSupportPlan",
+      "uxc:GetAccountColor",
+      "uxc:GetAccountCustomizations",
+      "uxc:ListServices",
     ]
     resources = ["*"]
   }
