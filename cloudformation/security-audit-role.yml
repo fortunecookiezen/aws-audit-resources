@@ -2,9 +2,9 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: >
   'Creates a role that authorizes cross-account access from one aws account to a security audit role in another account.
   Grants access to the ViewOnlyAccess and SecurityAudit managed job functions in the target account. Deploy only in a single region.
-  Last updated at 2026-10-07 by phillips.james@gmail.com'
+  Last updated at 2026-12-01 by phillips.james@gmail.com'
 Metadata:
-  Version: "3.2"
+  Version: "3.3"
 Parameters:
   Contact:
     Type: String
@@ -101,9 +101,32 @@ Resources:
                 - notifications:ListNotificationConfigurations
                 - notifications:ListNotificationEvents
                 - notifications:ListNotificationHubs
+                - notifications:GetFeatureOptInStatus
+                - notifications:GetManagedNotificationChildEvent
+                - notifications:GetManagedNotificationEvent
+                - notifications:ListManagedNotificationChildEvents
+                - notifications:ListManagedNotificationEvents
                 - notifications:ListTagsForResource
                 Resource: "*"
                 Sid: NotificationsReadOnly
+              - Effect: Allow
+                Action:
+                - action-recommendations:ListRecommendedActions
+                - resource-explorer-2:ListIndexes
+                - resource-explorer-2:Search
+                - support:DescribeSeverityLevels
+                - support:DescribeSupportLevel
+                - supportplans:GetSupportPlan
+                - uxc:GetAccountColor
+                - uxc:GetAccountCustomizations
+                - uxc:ListServices
+                Resource: "*"
+                Sid: ConsoleReadOnly
+                # The read-only part of AWSManagementConsoleBasicUserAccess, which the
+                # console asks for on Account settings, plus the support plan level.
+                # Its CloudShell and Amazon Q actions are deliberately left out: they
+                # create environments, sessions and conversations, and an audit role
+                # must not write.
               - Effect: Allow
                 Action:
                 - access-analyzer:CheckAccessNotGranted
