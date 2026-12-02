@@ -9,12 +9,12 @@ keep updating it as the engagement progresses (see
 `remediation-and-retesting.md`, "Finalizing," for when and how to flip
 Report Status to FINAL).*
 
-*The two sections below, "Report Metadata" and "Testing Narrative," are
-machine-parsed - keep their exact format (the `- Key: Value` bullet style,
-the markdown table). Only the values change. Add anything else you want a
-human reader to see as ordinary markdown elsewhere in the file; the builder
-ignores everything outside these two sections. Delete this intro block
-before filling the file in.*
+*The sections "Report Metadata," "Testing Narrative" and "Auditor
+Observations" are machine-parsed - keep their exact format (the `- Key:
+Value` bullet style, the markdown tables). Only the values change. Add
+anything else you want a human reader to see as ordinary markdown
+elsewhere in the file; the builder ignores everything outside these
+sections. Delete this intro block before filling the file in.*
 
 ## Report Metadata
 
@@ -129,6 +129,25 @@ code as well as the account.*
   open finding is either remediated-and-retested-clean or explicitly
   risk-accepted via `exceptions.json` (see `accepting-findings-process.md`).
   This is normally the same moment `Report Status` flips to `FINAL`.*
+
+## Auditor Observations
+
+*Matters you report to management that no check produces, because the
+checks only see the account as it was at collection: a security control
+turned off and back on between collections, a change made without
+approval, administrative work done with long-lived credentials. One row
+per observation. The report prints them under Matters Communicated to
+Management, and the management letter lists them for sign-off. They never
+change the audit result. Write `Date` as YYYY-MM-DD: when the thing
+observed happened or was found. State facts and their source (for
+example CloudTrail), not intent. Tell the client before the letter goes
+out that it will include the observation. Leave the placeholder row's
+Observation blank if there are none; the builder skips rows without
+one.*
+
+| Date (YYYY-MM-DD) | Observation | Recommendation |
+|---|---|---|
+|  |  |  |
 
 ## Additional Notes
 

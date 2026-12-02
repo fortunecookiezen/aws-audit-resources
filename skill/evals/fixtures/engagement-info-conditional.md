@@ -25,3 +25,9 @@ in us-east-1.
 | Findings Draft |  |  |  |
 | Findings Review |  |  |  |
 | Findings Completion |  |  |  |
+
+## Auditor Observations
+
+| Date (YYYY-MM-DD) | Observation | Recommendation |
+|---|---|---|
+| 2026-08-10 | GuardDuty was disabled in us-east-1 on 2026-08-10 and re-enabled on 2026-08-17 (CloudTrail). The change was made by ops-admin with an access key without MFA, and no approval was recorded. | Require recorded approval before changes to security services, and use MFA or short-lived credentials for administrative CLI work. |

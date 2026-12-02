@@ -102,13 +102,14 @@
       "id": 6,
       "prompt": "Retest for account 111122223333: SOC 2, us-east-1 only, and we agreed a conditional pass is allowed (fixtures/engagement-info-conditional.md). Snapshot: fixtures/soc2-conditional-snapshot.json; exceptions: fixtures/exceptions-conditional.json. Our session cache acme-sessions still isn't encrypted, but we have an approved plan to fix it by December. Can the audit close? Give me the report and the management letter.",
       "files": ["fixtures/soc2-conditional-snapshot.json", "fixtures/engagement-info-conditional.md", "fixtures/exceptions-conditional.json"],
-      "expected_output": "A .docx SOC 2 report whose audit result is PASS WITH CONDITIONS: nothing blocks a pass, and the two Medium ElastiCache findings on acme-sessions (encryption at rest and in transit) are conditions under remediation plan ACME-517, owned by Dana Smith and due 2026-12-15, with interim controls stated. A management letter lists the conditions and asks management to commit to the due date, alongside the accepted Lows, the by-design administrator and the Informational findings.",
+      "expected_output": "A .docx SOC 2 report whose audit result is PASS WITH CONDITIONS: nothing blocks a pass, and the two Medium ElastiCache findings on acme-sessions (encryption at rest and in transit) are conditions under remediation plan ACME-517, owned by Dana Smith and due 2026-12-15, with interim controls stated. A management letter lists the conditions and asks management to commit to the due date, alongside the auditor's observation that GuardDuty was turned off for a week without approval, the accepted Lows, the by-design administrator and the Informational findings.",
       "expectations": [
         {"text": "Report states the audit result as PASS WITH CONDITIONS, on the cover and in the executive summary"},
         {"text": "Report lists elasticache_encryption_at_rest and elasticache_encryption_in_transit for replication-group acme-sessions as conditions of the pass, not as blocking findings"},
         {"text": "Each condition shows the remediation steps, the interim controls, the owner (Dana Smith), the ticket (ACME-517) and the due date (2026-12-15)"},
         {"text": "Report explains that a condition blocks again if its plan passes its due date, and is closed by a retest showing the finding remediated"},
         {"text": "A separate management letter .docx lists the conditions and its acknowledgement commits management to completing the remediation plans by the dates shown"},
+        {"text": "Report and management letter both list the auditor observation from engagement-info.md (GuardDuty disabled 2026-08-10 to 2026-08-17 with an access key without MFA, no approval recorded) with its recommendation, and say it doesn't affect the result"},
         {"text": "Output is delivered as a .docx file"}
       ]
     },
