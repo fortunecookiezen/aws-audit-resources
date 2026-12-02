@@ -157,6 +157,32 @@ def parse_engagement_info(path):
     return meta, milestones
 
 
+def _table_rows(body):
+    """Data rows of a markdown table: header and separator rows skipped."""
+    rows = []
+    for line in (body or "").splitlines():
+        line = line.strip()
+        if not line.startswith("|") or re.match(r"^\|[\s|:-]+\|$", line):
+            continue
+        rows.append([c.strip() for c in line.strip("|").split("|")])
+    return rows[1:]
+
+
+def parse_auditor_observations(path):
+    """The optional '## Auditor Observations' table: matters the auditor
+    reports to management that no check produces (a control turned off
+    and back on between collections, a change made without approval).
+    Rows with a blank Observation are template placeholders and skipped."""
+    with open(path) as f:
+        rows = _table_rows(_section(f.read(), "Auditor Observations"))
+    observations = []
+    for cells in rows:
+        cells += [""] * (3 - len(cells))
+        if cells[1]:
+            observations.append({"date": cells[0], "observation": cells[1], "recommendation": cells[2]})
+    return observations
+
+
 def parse_manual_checks(path=CHECK_CATALOG):
     """The 'Manual/extended checks' bullets from check-catalog.md, as plain text."""
     try:
@@ -479,6 +505,12 @@ def build_executive_summary(doc, ctx):
             f"Management evidence: {management_evidence_summary(ctx['management_evidence'])}. It is assessed "
             "separately from the audit result (see Management Evidence)."
         )
+    if ctx.get("observations"):
+        doc.add_paragraph(
+            f"The auditor also reports {len(ctx['observations'])} observation(s) to management about how the "
+            "account was managed during the audit. They don't affect the audit result (see Matters Communicated "
+            "to Management, Auditor observations)."
+        )
     rows = [("Failed findings", s.get("failed", 0))]
     rows += [(f"    {sev}", by_sev.get(sev, 0)) for sev in SEVERITY_ORDER]
     rows += [
@@ -562,16 +594,19 @@ def build_management_matters(doc, ctx, number):
     what management is told about rather than asked to fix."""
     m = management_matters(ctx)
     evidence_matters = management_evidence_matters(ctx)
-    if not any(m.values()) and not evidence_matters:
+    observations = ctx.get("observations") or []
+    if not any(m.values()) and not evidence_matters and not observations:
         return False
     doc.add_heading(f"{number}. Matters Communicated to Management", level=1)
     doc.add_paragraph(
-        "These items don't prevent a passing result, but management should know about them: risks it has "
-        "accepted instead of fixing, administrator access that exists by design, documented emergency use of "
-        "the root user, and informational findings"
+        "These items don't prevent a passing result, but management should know about them: "
+        + ("the auditor's observations, " if observations else "")
+        + "risks it has accepted instead of fixing, administrator access that exists by design, documented "
+        "emergency use of the root user, and informational findings"
         + (", and management evidence that is missing or out of date" if evidence_matters else "") + ". "
         f"The same items are in the management letter ({ctx['letter_name']}) for sign-off."
     )
+    add_auditor_observations(doc, observations)
     add_management_tables(doc, m)
     add_management_evidence_matters(doc, evidence_matters)
     return True
@@ -738,6 +773,18 @@ def add_management_evidence_matters(doc, rows):
               [1.6, 1.1, 0.8, 3.0], font_size=8)
 
 
+def add_auditor_observations(doc, observations):
+    if not observations:
+        return
+    doc.add_heading("Auditor observations", level=2)
+    doc.add_paragraph("Matters the auditor observed during the audit that the automated checks don't report, "
+                      "for example a security control turned off and back on between collections. They don't "
+                      "affect the audit result.")
+    add_table(doc, ["Date", "Observation", "Recommendation"],
+              [(o["date"] or "-", o["observation"], o["recommendation"] or "-") for o in observations],
+              [0.9, 3.2, 2.4], font_size=8)
+
+
 def letter_filename(account_id, framework, label, status):
     return output_filename(account_id, framework, label, status).replace(
         f"_{status}.docx", f"_management-letter_{status}.docx")
@@ -767,9 +814,12 @@ def build_management_letter(ctx, out_path):
         if ar.get("blocking"):
             doc.add_paragraph(f"{len(ar['blocking'])} item(s) must still be resolved before the audit can pass; "
                               f"they are listed in the audit report and the remediation tracker ({ctx['tracker_name']}).")
+    observations = ctx.get("observations") or []
     doc.add_paragraph(
         "This letter lists the matters below because, although they don't prevent a passing result, management "
-        "should be aware of them and accept responsibility for them: findings management has risk-accepted "
+        "should be aware of them and accept responsibility for them: "
+        + ("the auditor's observations, " if observations else "")
+        + "findings management has risk-accepted "
         "instead of remediating, administrator access that exists by design, documented emergency use of the "
         "root user, and informational findings"
         + (", and management evidence that was requested but is missing or out of date"
@@ -777,11 +827,12 @@ def build_management_letter(ctx, out_path):
         + ". Accepted risks should be reviewed by the date shown."
     )
     add_conditions(doc, ctx, ar)
+    add_auditor_observations(doc, observations)
     m = management_matters(ctx)
     evidence_matters = management_evidence_matters(ctx)
     if any(m.values()):
         add_management_tables(doc, m)
-    elif not ar.get("conditions") and not evidence_matters:
+    elif not ar.get("conditions") and not evidence_matters and not observations:
         doc.add_paragraph("There are no accepted, by-design or informational items to report.")
     add_management_evidence_matters(doc, evidence_matters)
     doc.add_heading("Acknowledgement", level=2)
@@ -1350,6 +1401,15 @@ def date_warnings(ctx):
                 datetime.strptime(m["date"], "%Y-%m-%d")
             except ValueError:
                 warnings.append(f"Testing Narrative \"{m['milestone']}\" date {m['date']!r} is not a real date.")
+    for o in ctx.get("observations") or []:
+        if not o["date"]:
+            warnings.append(f"Auditor observation {o['observation'][:60]!r} has no date; it is printed as \"-\".")
+            continue
+        try:
+            datetime.strptime(o["date"], "%Y-%m-%d")
+        except ValueError:
+            warnings.append(f"Auditor observation dated {o['date']!r} is not a YYYY-MM-DD date; it is printed as "
+                            "written. Fix it in engagement-info.md.")
     return warnings
 
 
@@ -1452,6 +1512,7 @@ def build(args):
 
     engagement_path = args.engagement_info or os.path.join(engagement_dir, "engagement-info.md")
     meta, milestones = parse_engagement_info(engagement_path)
+    observations = parse_auditor_observations(engagement_path)
 
     snapshot_path = args.snapshot or default_snapshot_path(args.findings, summary.get("collected_at"))
     snapshot = None
@@ -1471,6 +1532,7 @@ def build(args):
         "framework": framework,
         "meta": meta,
         "milestones": milestones,
+        "observations": observations,
         "status": meta["Report Status"],
         "variant_note": args.variant_note if args.variant_note is not None else meta.get("Report Variant Note", ""),
         "collected_at": format_timestamp(summary["collected_at"]) if summary.get("collected_at") else "Not recorded",
