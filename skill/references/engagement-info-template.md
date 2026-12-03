@@ -32,6 +32,7 @@ sections. Delete this intro block before filling the file in.*
 - Auditor Contact:
 - Account/Engagement Owner:
 - Primary Contact:
+- Confidentiality Notice:
 
 *Field notes:*
 - *`Report Status` is either `DRAFT` or `FINAL` (case-insensitive), exactly.
@@ -96,6 +97,13 @@ sections. Delete this intro block before filling the file in.*
   audited account / is the point of contact for the engagement - these can
   be the same person as the auditor (e.g. a self-audit) or different (e.g.
   a consultant auditing a client's account).*
+- *`Confidentiality Notice` replaces the default notice printed on the
+  report cover and the management letter. Leave it blank for the default,
+  which names the account and the document owners (the
+  `Account/Engagement Owner`, without the email address, and the
+  `Auditor Organization`) and prohibits copying, distribution or
+  disclosure without their written permission. Every page footer also
+  carries a short confidentiality line. The notice can't be turned off.*
 
 ## Testing Narrative
 
