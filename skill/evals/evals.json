@@ -61,7 +61,8 @@
         {"text": "Report identifies DynamoDB table acme-sessions as lacking point-in-time recovery and ElastiCache replication group acme-cache as unencrypted at rest and in transit"},
         {"text": "Report does not fail the RDS-managed secret rds!cluster-acme-billing for rotation, and does fail acme/orders/db"},
         {"text": "Report cites SOC 2 Common Criteria IDs for the new areas (e.g. CC7.2 for GuardDuty, CC6.1 for encryption, CC7.5/CC9.1 for backups)"},
-        {"text": "Output is delivered as a .docx file"}
+        {"text": "Output is delivered as a .docx file"},
+        "The report cover and the management letter each carry a confidentiality notice prohibiting copying, distribution or disclosure without the written permission of the document owners, naming the account/engagement owner and the auditor organization, and every page footer carries a short confidentiality line"
       ]
     },
     {

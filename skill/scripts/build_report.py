@@ -27,8 +27,15 @@ banner, page header and filename together - see
 references/remediation-and-retesting.md, "Finalizing." --variant-note
 overrides engagement-info.md's "Report Variant Note" for this build only.
 
+Every report and management letter carries a confidentiality notice on
+its first page and in the page footer: no redistribution without the
+written permission of the document owners (the Account/Engagement Owner
+and the Auditor Organization). engagement-info.md's "Confidentiality
+Notice" replaces the default text.
+
 Building a FINAL report prints a WARNING for anything the finalization
-checklist says must be settled first (open "fail" findings, "Pending"
+checklist says must be settled first (open "fail" findings other than
+Informational ones, "Pending"
 Testing Narrative rows, blank auditor fields). It still builds, so the
 warnings can be reviewed against the output, but a FINAL with warnings
 isn't ready to deliver. Any build also warns about a Testing Narrative date
@@ -85,7 +92,7 @@ OUT_OF_SCOPE = (
 METADATA_KEYS = [
     "Report Status", "Report Variant Note", "Auditor Name", "Auditor Title",
     "Auditor Organization", "Auditor Contact", "Account/Engagement Owner", "Primary Contact",
-    "Operating Regions", "Management Evidence", "Trust Services Categories",
+    "Operating Regions", "Management Evidence", "Trust Services Categories", "Confidentiality Notice",
 ]
 REQUIRED_MILESTONES = ["Test Start", "Test Completion", "Findings Draft", "Findings Review", "Findings Completion"]
 NOT_PROVIDED = "Not provided"
@@ -308,6 +315,41 @@ def banner(doc, text, fill):
     return p
 
 
+def _owner_name(value):
+    """'Jane Doe (jane@example.com)' -> 'Jane Doe': the notice names owners, not addresses."""
+    return re.sub(r"\s*\([^)]*\)\s*$", "", value or "").strip()
+
+
+def confidentiality_notice(ctx, document="report"):
+    """The confidentiality notice printed on every report and management
+    letter. engagement-info.md's "Confidentiality Notice" replaces the
+    default text; there is no way to leave it off."""
+    custom = (ctx["meta"].get("Confidentiality Notice") or "").strip()
+    if custom:
+        return custom
+    owners = []
+    for value in (_owner_name(ctx["meta"].get("Account/Engagement Owner")),
+                  (ctx["meta"].get("Auditor Organization") or "").strip()):
+        if value and value not in owners:
+            owners.append(value)
+    owner_text = " and ".join(owners) if owners else "the account owner and the auditor"
+    account = ctx["summary"].get("account_id") or "the audited account"
+    return (f"CONFIDENTIAL. This {document} describes the security of AWS account {account} and is intended only "
+            f"for the account owner's management and the auditor. It may not be copied, distributed or disclosed, "
+            f"in whole or in part, to anyone else without the written permission of the document owners: "
+            f"{owner_text}.")
+
+
+def add_confidentiality_notice(doc, ctx, document="report"):
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    _shade(p._p.get_or_add_pPr(), LIGHT_FILL)
+    run = p.add_run(confidentiality_notice(ctx, document))
+    run.italic = True
+    run.font.size = Pt(9)
+    return p
+
+
 # ---------------------------------------------------------------------------
 # Report content
 # ---------------------------------------------------------------------------
@@ -403,6 +445,7 @@ def build_cover(doc, ctx):
         banner(doc, "DRAFT — NOT FOR DISTRIBUTION AS A FINAL REPORT", DRAFT_FILL)
     else:
         banner(doc, "FINAL", FINAL_FILL)
+    add_confidentiality_notice(doc, ctx, "report")
     doc.add_paragraph()
 
     s = ctx["summary"]
@@ -798,6 +841,7 @@ def build_management_letter(ctx, out_path):
     doc.core_properties.title = f"AWS Security Audit Management Letter ({ctx['status']})"
     if ctx["status"] == "DRAFT":
         banner(doc, "DRAFT — NOT FOR DISTRIBUTION AS A FINAL LETTER", DRAFT_FILL)
+    add_confidentiality_notice(doc, ctx, "letter")
     doc.add_paragraph(ctx["generated_at"][:10])
     doc.add_paragraph(f"To: {meta.get('Account/Engagement Owner') or NOT_PROVIDED}")
     doc.add_paragraph(f"From: {meta.get('Auditor Name') or NOT_PROVIDED}, "
@@ -1346,7 +1390,8 @@ def setup_document(ctx):
 
     footer = section.footer.paragraphs[0]
     footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    footer.add_run("Page ").font.size = Pt(8)
+    footer.add_run("Confidential — not to be redistributed without the document owners' written permission"
+                   "  ·  Page ").font.size = Pt(8)
     add_field(footer, "PAGE")
 
     props = doc.core_properties
@@ -1417,7 +1462,8 @@ def finalization_warnings(ctx):
     if ctx["status"] != "FINAL":
         return []
     warnings = []
-    open_count = sum(1 for f in ctx["findings"] if f["status"] == "fail")
+    # Informational findings are communicated, not closed (Finalizing step 1).
+    open_count = sum(1 for f in ctx["findings"] if f["status"] == "fail" and f.get("severity") != "Informational")
     if open_count:
         warnings.append(
             f"{open_count} finding(s) are still \"fail\". Every finding must be fixed-and-retested or accepted "
