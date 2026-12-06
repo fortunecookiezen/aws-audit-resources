@@ -2,6 +2,12 @@
 
 Most, if not all of this is designed to be run from AWS CloudShell sessions
 
+This directory is for ad hoc, human-readable output: commands and scripts
+for a person to read the result. A script added here should offer markdown,
+text and JSON output. Scripts that write evidence files for an engagement
+(a timestamped JSON file with a SHA-256, for the engagement's `evidence/`
+directory) belong in [`../skill/scripts/`](../skill/scripts/) instead.
+
 ## Authentication
 
 ### assume remote role for auditing purposes
@@ -205,20 +211,6 @@ aws organizations list-accounts --query 'Accounts[?Status==`ACTIVE`].[Name, Id, 
 ```bash
 aws organizations list-accounts \
 --query 'Accounts[?Status==`ACTIVE`]' | jq -r '.[] | [.Id, .Name, .Email] | @csv'
-```
-
-### Record which organization policies apply to each account
-
-`list_account_policies.sh` lists, for every account (or one with `-a`), the
-policies of each type enabled on the organization root (or the types given
-with `-t`) that apply to it, including those inherited from its OUs and the
-root, with where each is attached. It writes a timestamped JSON evidence file
-and prints its SHA-256. Run it from the management account or a delegated
-administrator for Organizations policies.
-
-```bash
-bash list_account_policies.sh                      # every account, every enabled policy type
-bash list_account_policies.sh -a 111122223333 -t SERVICE_CONTROL_POLICY,RESOURCE_CONTROL_POLICY -o evidence/
 ```
 
 ### Verify technical and security contacts exist
