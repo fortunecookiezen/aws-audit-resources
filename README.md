@@ -111,6 +111,8 @@ The audit doesn't need it. The collector, the checks and the report work the sam
 
 Results from the MCP server are working notes, not evidence. When something it shows supports a finding or an exception, collect it with the collector or an evidence script in `skill/scripts/`.
 
+Whether and how the skill itself should use the toolkit, with test results and effort estimates, is in [`docs/agent-toolkit-assessment.md`](docs/agent-toolkit-assessment.md).
+
 ### Install
 
 1. **Prerequisites:** AWS CLI 2.35.0 or later (`aws --version`) and [uv](https://docs.astral.sh/uv/), which runs the MCP proxy:
@@ -161,7 +163,7 @@ Both install routes sign MCP requests with your **default** AWS credentials, in 
 ### Before using it on a client account
 
 - **Data handling:** whatever the MCP server returns goes into the agent's conversation, the same as anything else Claude reads during the audit. Make sure the engagement allows AI-assisted processing of the client's configuration, and treat transcripts like the rest of the engagement's data (see [Where audit data lives](#where-audit-data-lives)).
-- **Client controls:** AWS sets the IAM condition key `aws:ViaAWSMCPService` (and `aws:CalledViaAWSMCP`) on calls the MCP server makes, so a client can restrict or deny agent-made calls in the audit role or an SCP. If they deny them, the toolkit won't work in that account; the collector is unaffected.
+- **Client controls:** AWS sets the IAM condition key `aws:ViaAWSMCPService` (and `aws:CalledViaAWSMCP`) on calls the MCP server makes, so a client can restrict or deny agent-made calls in the audit role or an SCP. If they deny them, the toolkit won't work in that account; the collector is unaffected. In the account's CloudTrail, calls made through the MCP server show your role session as the identity, with `aws-mcp.amazonaws.com` as the source, not your IP address.
 
 ## Where audit data lives
 
