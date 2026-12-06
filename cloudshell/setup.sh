@@ -1,9 +1,37 @@
 #!/usr/bin/env bash
 # cloudshell/setup.sh
-# Setup script for AWS CloudShell environment
+# Setup script for AWS CloudShell environment.
+#
+# Safe to run more than once: it writes ~/.bashrc.d/bashrc and ~/.zshrc whole
+# each time (never appends), and if either already exists with different
+# contents it first copies the old file to ~/.cloudshell-setup-backups/ as
+# bashrc.<UTC timestamp> or zshrc.<UTC timestamp>, so a rerun never loses
+# your edits or an earlier backup. (Backups can't go in ~/.bashrc.d/: every
+# file there is sourced at login.) Installs are skipped when already done,
+# or update in place.
 mkdir -p ~/bin ~/.bashrc.d
 
-cat <<'EOF' >> ~/.bashrc.d/bashrc
+# Write content ($2) to a file ($1), keeping a timestamped backup of any
+# existing file whose contents differ. Identical contents: nothing to do.
+backup_dir=~/.cloudshell-setup-backups
+write_config_file() {
+    local file="$1" content="$2" backup
+    if [[ -f "$file" ]]; then
+        if [[ "$(cat "$file")" == "$content" ]]; then
+            echo "$file is already up to date."
+            return 0
+        fi
+        mkdir -p "$backup_dir"
+        backup="$(basename "$file")"
+        backup="$backup_dir/${backup#.}.$(date -u +%Y%m%dT%H%M%SZ)"
+        cp -p "$file" "$backup"
+        echo "Backed up $file to $backup"
+    fi
+    printf '%s\n' "$content" > "$file"
+    echo "Wrote $file"
+}
+
+bashrc_content="$(cat <<'EOF'
 # ~/.bashrc.d/bashrc
 # This file is sourced by ~/.bashrc to set up the environment for AWS CloudShell
 # shell functions
@@ -23,7 +51,14 @@ export PS1="[\u@\h \W]\e[1;32m\$(parse_git_branch)\e[0m \e[1;33m\$(get_aws_regio
 PATH=$PATH:$HOME/.local/bin:$HOME/bin
 
 export PATH
+
+# terraform tab completion
+if command -v terraform >/dev/null 2>&1; then
+    complete -C "$(command -v terraform)" terraform
+fi
 EOF
+)"
+write_config_file ~/.bashrc.d/bashrc "$bashrc_content"
 
 for file in ~/.bashrc.d/*; do
     if [[ -f $file ]]; then
@@ -32,15 +67,8 @@ for file in ~/.bashrc.d/*; do
     fi
 done
 
-if [[ -f ~/.zshrc ]]; then
-    echo "Zsh configuration file found, moving it."
-    mv ~/.zshrc ~/.zshrc.bak
-    echo "Zsh configuration file backed up to ~/.zshrc.bak" 
-else
-    echo "No Zsh configuration file found, skipping."
-fi
-# Create a new .zshrc file with the necessary configurations
-cat <<'EOF' >> ~/.zshrc
+# Replace ~/.zshrc (an existing one that differs is backed up first)
+zshrc_content="$(cat <<'EOF'
 # Amazon Q pre block. Keep at the top of this file.
 [[ -f "${HOME}/.local/share/amazon-q/shell/zshrc.pre.zsh" ]] && builtin source "${HOME}/.local/share/amazon-q/shell/zshrc.pre.zsh"
 
@@ -100,6 +128,9 @@ assume_aws_role() {
 autoload -Uz compinit && compinit
 autoload bashcompinit && bashcompinit
 complete -C '/usr/local/bin/aws_completer' aws
+if (( $+commands[terraform] )); then
+    complete -o nospace -C "$commands[terraform]" terraform
+fi
 
 # actual prompt
 PROMPT='[%n@%m] %c %F{green}$(parse_git_branch)%f %F{214}$(get_region)%f $ '
@@ -107,6 +138,8 @@ PROMPT='[%n@%m] %c %F{green}$(parse_git_branch)%f %F{214}$(get_region)%f $ '
 # Amazon Q post block. Keep at the bottom of this file.
 [[ -f "${HOME}/.local/share/amazon-q/shell/zshrc.post.zsh" ]] && builtin source "${HOME}/.local/share/amazon-q/shell/zshrc.post.zsh"
 EOF
+)"
+write_config_file ~/.zshrc "$zshrc_content"
 
 # install audit-report, the helper that the commands in scripts/README.md use
 # to write each report as markdown, text and JSON files. Its only copy is the
@@ -134,15 +167,21 @@ install_audit_report() {
 }
 install_audit_report
 
-# install terraform
-sudo yum install -y yum-utils shadow-utils
-sudo yum-config-manager --add-repo https://rpm.releases.hashicorp.com/AmazonLinux/hashicorp.repo
-sudo yum -y install terraform
-terraform -install-autocomplete
+# install terraform (tab completion is set up in the rc files above, so
+# `terraform -install-autocomplete` isn't needed: it fails when run twice)
+if command -v terraform >/dev/null 2>&1; then
+    echo "terraform is already installed ($(terraform version | head -1)); to upgrade: sudo yum -y update terraform"
+else
+    sudo yum install -y yum-utils shadow-utils
+    if [[ ! -f /etc/yum.repos.d/hashicorp.repo ]]; then
+        sudo yum-config-manager --add-repo https://rpm.releases.hashicorp.com/AmazonLinux/hashicorp.repo
+    fi
+    sudo yum -y install terraform
+fi
 
-# install iam-collect and iam-lens
-npm install -g @cloud-copilot/iam-collect --prefix .
-npm install -g @cloud-copilot/iam-lens --prefix .
+# install (or update) iam-collect and iam-lens into ~/bin, whatever the
+# current directory
+npm install -g @cloud-copilot/iam-collect @cloud-copilot/iam-lens --prefix "$HOME"
 
 echo "done with setup.sh, paste the following into your shell to complete terminal setup:
  source .bashrc.d/bashrc

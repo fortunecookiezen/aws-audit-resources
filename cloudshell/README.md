@@ -9,6 +9,15 @@ and JSON report files), Terraform, and iam-collect/iam-lens. CloudShell
 keeps your home directory between sessions, so run it once; `~/bin/audit-report`
 stays installed and on your `PATH` in later sessions.
 
+It's safe to run again, for example to pick up a newer `audit-report` or
+shell settings. It rewrites `~/.bashrc.d/bashrc` and `~/.zshrc` whole rather
+than adding to them. If either has changed since it last wrote them (your own
+edits, or a file from before you ran it), it first copies the old one to
+`~/.cloudshell-setup-backups/` as `bashrc.<UTC timestamp>` or
+`zshrc.<UTC timestamp>`, so nothing you had is lost; copy anything you want to
+keep back in. It skips Terraform if it's already installed (upgrade with
+`sudo yum -y update terraform`) and updates iam-collect and iam-lens in place.
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/fortunecookiezen/aws-audit-resources/refs/heads/main/cloudshell/setup.sh | bash -
 ```
@@ -17,10 +26,14 @@ curl -fsSL https://raw.githubusercontent.com/fortunecookiezen/aws-audit-resource
 
 ### .bashrc.d/bashrc
 
-```bash
-mkdir -p ~/bin ~/.bashrc.d
+This replaces `~/.bashrc.d/bashrc`, after copying any existing one to
+`~/.cloudshell-setup-backups/`.
 
-cat <<'EOF' >> ~/.bashrc.d/bashrc
+```bash
+mkdir -p ~/bin ~/.bashrc.d ~/.cloudshell-setup-backups
+[[ -f ~/.bashrc.d/bashrc ]] && cp -p ~/.bashrc.d/bashrc ~/.cloudshell-setup-backups/bashrc.$(date -u +%Y%m%dT%H%M%SZ)
+
+cat <<'EOF' > ~/.bashrc.d/bashrc
 # ~/.bashrc.d/bashrc
 # This file is sourced by ~/.bashrc to set up the environment for AWS CloudShell
 # shell functions
@@ -40,6 +53,11 @@ export PS1="[\u@\h \W]\e[1;32m\$(parse_git_branch)\e[0m \e[1;33m\$(get_aws_regio
 PATH=$PATH:$HOME/.local/bin:$HOME/bin
 
 export PATH
+
+# terraform tab completion
+if command -v terraform >/dev/null 2>&1; then
+    complete -C "$(command -v terraform)" terraform
+fi
 EOF
 
 for file in ~/.bashrc.d/*; do
@@ -52,15 +70,13 @@ done
 
 ### create .zshrc
 
+This replaces `~/.zshrc`, after copying any existing one to
+`~/.cloudshell-setup-backups/`.
+
 ```bash
-if [[ -f ~/.zshrc ]]; then
-    echo "Zsh configuration file found, moving it."
-    mv ~/.zshrc ~/.zshrc.bak
-    echo "Zsh configuration file backed up to ~/.zshrc.bak" 
-else
-    echo "No Zsh configuration file found, skipping."
-fi
-cat <<'EOF' >> ~/.zshrc
+mkdir -p ~/.cloudshell-setup-backups
+[[ -f ~/.zshrc ]] && cp -p ~/.zshrc ~/.cloudshell-setup-backups/zshrc.$(date -u +%Y%m%dT%H%M%SZ)
+cat <<'EOF' > ~/.zshrc
 # Amazon Q pre block. Keep at the top of this file.
 [[ -f "${HOME}/.local/share/amazon-q/shell/zshrc.pre.zsh" ]] && builtin source "${HOME}/.local/share/amazon-q/shell/zshrc.pre.zsh"
 
@@ -120,6 +136,9 @@ assume_aws_role() {
 autoload -Uz compinit && compinit
 autoload bashcompinit && bashcompinit
 complete -C '/usr/local/bin/aws_completer' aws
+if (( $+commands[terraform] )); then
+    complete -o nospace -C "$commands[terraform]" terraform
+fi
 
 # who uses nano? what kind of children are we raising?
 export EDITOR=`which vi`
@@ -150,6 +169,9 @@ curl -fsSL https://raw.githubusercontent.com/fortunecookiezen/aws-audit-resource
 
 ### install terraform
 
+Terraform's tab completion is set up by the `.bashrc.d/bashrc` and `.zshrc`
+steps above, so `terraform -install-autocomplete` isn't needed.
+
 ```bash
 sudo yum install -y yum-utils shadow-utils
 sudo yum-config-manager --add-repo https://rpm.releases.hashicorp.com/AmazonLinux/hashicorp.repo
@@ -158,7 +180,8 @@ sudo yum -y install terraform
 
 ### install iam-collect and iam-lens
 
+Installs (or updates) both into `~/bin`, whatever the current directory.
+
 ```bash
-npm install -g @cloud-copilot/iam-collect --prefix .
-npm install -g @cloud-copilot/iam-lens --prefix .
+npm install -g @cloud-copilot/iam-collect @cloud-copilot/iam-lens --prefix "$HOME"
 ```
