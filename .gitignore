@@ -41,7 +41,7 @@ terraform.rc
 # belongs in its history. Run audits into audit-runs/<account_id>-<date>/ and
 # commit the result to a separate private evidence repo or an archive instead.
 # See skill/references/evidence-handling.md for the full workflow.
-/audit-runs/
+audit-runs/
 # Reports and remediation trackers built anywhere else by mistake.
 AWS_Security_Audit_*
 

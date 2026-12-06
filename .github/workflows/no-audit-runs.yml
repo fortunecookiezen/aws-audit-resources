@@ -1,0 +1,28 @@
+name: no-audit-evidence
+
+# audit-runs/ holds per-engagement evidence (real account data). It is
+# gitignored, but `git add -f` bypasses that, so fail any push or PR that
+# tracks a file under an audit-runs/ directory.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: No files under audit-runs/
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fail if any tracked path is under audit-runs/
+        run: |
+          offending=$(git ls-files | grep -E '(^|/)audit-runs/' || true)
+          if [ -n "$offending" ]; then
+            echo "::error::Audit evidence must never be committed. Remove these files from the branch (and its history):"
+            echo "$offending"
+            exit 1
+          fi
