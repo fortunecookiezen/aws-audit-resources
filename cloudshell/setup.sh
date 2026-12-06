@@ -53,6 +53,12 @@ compinit
 #allow tab completion in the middle of a word
 setopt COMPLETE_IN_WORD
 
+# allow # comments in pasted commands, as bash does
+setopt interactivecomments
+
+# ~/bin holds audit-report (see scripts/README.md)
+export PATH="$PATH:$HOME/.local/bin:$HOME/bin"
+
 # correction
 setopt correctall prompt_subst
 
@@ -102,6 +108,32 @@ PROMPT='[%n@%m] %c %F{green}$(parse_git_branch)%f %F{214}$(get_region)%f $ '
 [[ -f "${HOME}/.local/share/amazon-q/shell/zshrc.post.zsh" ]] && builtin source "${HOME}/.local/share/amazon-q/shell/zshrc.post.zsh"
 EOF
 
+# install audit-report, the helper that the commands in scripts/README.md use
+# to write each report as markdown, text and JSON files. Its only copy is the
+# Setup block in scripts/README.md, so take it from there: from this checkout
+# when run as a file, otherwise from GitHub (AUDIT_RESOURCES_REF picks the
+# branch or tag; default main).
+install_audit_report() {
+    local here="" readme="" helper
+    if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+        here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    fi
+    if [[ -n "$here" && -f "$here/../scripts/README.md" ]]; then
+        readme="$(cat "$here/../scripts/README.md")"
+    else
+        readme="$(curl -fsSL "https://raw.githubusercontent.com/fortunecookiezen/aws-audit-resources/${AUDIT_RESOURCES_REF:-main}/scripts/README.md")" || readme=""
+    fi
+    helper="$(printf '%s\n' "$readme" | awk 'index($0, "cat > \"$HOME/bin/audit-report\" <<") == 1 {f = 1; next} $0 == "AUDIT_REPORT" {f = 0} f')"
+    if [[ "$helper" != "#!/usr/bin/env bash"* || "$helper" != *"audit-report NAME"* ]]; then
+        echo "WARNING: couldn't read audit-report from scripts/README.md; paste its Setup block instead." >&2
+        return 1
+    fi
+    printf '%s\n' "$helper" > ~/bin/audit-report
+    chmod +x ~/bin/audit-report
+    echo "Installed ~/bin/audit-report"
+}
+install_audit_report
+
 # install terraform
 sudo yum install -y yum-utils shadow-utils
 sudo yum-config-manager --add-repo https://rpm.releases.hashicorp.com/AmazonLinux/hashicorp.repo
@@ -113,4 +145,5 @@ npm install -g @cloud-copilot/iam-collect --prefix .
 npm install -g @cloud-copilot/iam-lens --prefix .
 
 echo "done with setup.sh, paste the following into your shell to complete terminal setup:
- source .bashrc.d/bashrc "
+ source .bashrc.d/bashrc
+then see scripts/README.md in aws-audit-resources for the audit-report commands (its Setup block is already done)."
