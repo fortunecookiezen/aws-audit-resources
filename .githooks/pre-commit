@@ -1,0 +1,17 @@
+#!/bin/sh
+# Refuse any commit that adds or keeps a file under an audit-runs/ directory.
+# audit-runs/ holds per-engagement evidence (real account data) and must never
+# enter this repo's history, even via `git add -f`. See
+# skill/references/evidence-handling.md.
+#
+# Enable once per clone:  git config core.hooksPath .githooks
+
+offending=$(git diff --cached --name-only --diff-filter=ACMR -z \
+  | tr '\0' '\n' | grep -E '(^|/)audit-runs/')
+
+if [ -n "$offending" ]; then
+  echo "pre-commit: refusing to commit audit evidence under audit-runs/:" >&2
+  echo "$offending" | sed 's/^/  /' >&2
+  echo "Unstage with: git rm --cached -r -- <path>" >&2
+  exit 1
+fi
