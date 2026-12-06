@@ -207,6 +207,20 @@ aws organizations list-accounts \
 --query 'Accounts[?Status==`ACTIVE`]' | jq -r '.[] | [.Id, .Name, .Email] | @csv'
 ```
 
+### Record which organization policies apply to each account
+
+`list_account_policies.sh` lists, for every account (or one with `-a`), the
+policies of each type enabled on the organization root (or the types given
+with `-t`) that apply to it, including those inherited from its OUs and the
+root, with where each is attached. It writes a timestamped JSON evidence file
+and prints its SHA-256. Run it from the management account or a delegated
+administrator for Organizations policies.
+
+```bash
+bash list_account_policies.sh                      # every account, every enabled policy type
+bash list_account_policies.sh -a 111122223333 -t SERVICE_CONTROL_POLICY,RESOURCE_CONTROL_POLICY -o evidence/
+```
+
 ### Verify technical and security contacts exist
 
 ## aws Secretsmanager
