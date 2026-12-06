@@ -101,9 +101,11 @@ A private engagement repository must be private and must not be a fork of this r
 
 ## What this repo does to support that lifecycle
 
-- **`.gitignore`** excludes `/audit-runs/` at the repo root, so an engagement directory placed inside the tool checkout is never accidentally staged even by a broad `git add`.
+- **`.gitignore`** excludes any `audit-runs/` directory, so an engagement directory placed inside the tool checkout is never accidentally staged even by a broad `git add`.
+- **`.githooks/pre-commit`** refuses any commit that stages a file under `audit-runs/`, including one forced past `.gitignore` with `git add -f`. Enable it once per clone with `git config core.hooksPath .githooks`.
+- **The `no-audit-evidence` GitHub Actions workflow** fails any push or pull request that tracks a file under `audit-runs/`, so a clone without the hook is still caught before merge.
 - **Secret scanning (GitGuardian) covers the whole repo, with no exclusions,** including `skill/evals/fixtures/`. That directory's data is synthetic (see its `README.md`). If the scanner ever flags it, confirm the match is fixture data, and only then narrow an exclusion to that path. Don't let excluding paths become a habit of suppressing real findings. A real engagement directory should never reach a commit here in the first place, and it never gets an allowlist entry.
-- **`.gitignore`** ignores `/audit-runs/` and any `AWS_Security_Audit_*` report or tracker, as a backstop for output written into the repo by mistake.
+- **`.gitignore`** ignores `audit-runs/` and any `AWS_Security_Audit_*` report or tracker, as a backstop for output written into the repo by mistake.
 - **`skill/scripts/archive_engagement.sh`** writes the manifest and the encrypted archive, and checks the archive restores before deleting the plaintext.
 - **Nothing in this repo stores or transmits audit output anywhere.** `collect_aws_data.py` and `run_checks.py` only read from AWS and write to the local filesystem path you give them. Where that output ends up after that is entirely the steps above — this repo has no opinion on your evidence-repo or archive-storage choice beyond "not here."
 

@@ -100,7 +100,7 @@ Then store the archive, test a restore, and record it in your engagement registe
 
 ## Where audit data lives
 
-A real audit run produces evidence with real account data in it: account IDs, IAM principals, bucket names, and findings about where the account is weak. That evidence never belongs in this repo. Write each engagement into its own directory outside the tool checkout (for example `~/audits/<client>/<account_id>-<YYYYMMDD>/`), and when the report is final, close it out into a private engagement repository (a new repository, not a fork of this one) or an encrypted archive. `audit-runs/` at this repo's root is gitignored as a backstop, not as the place for engagements. See [`skill/references/evidence-handling.md`](skill/references/evidence-handling.md).
+A real audit run produces evidence with real account data in it: account IDs, IAM principals, bucket names, and findings about where the account is weak. That evidence never belongs in this repo. Write each engagement into its own directory outside the tool checkout (for example `~/audits/<client>/<account_id>-<YYYYMMDD>/`), and when the report is final, close it out into a private engagement repository (a new repository, not a fork of this one) or an encrypted archive. `audit-runs/` is gitignored, blocked by a pre-commit hook (enable with `git config core.hooksPath .githooks`), and rejected by CI, as a backstop, not as the place for engagements. See [`skill/references/evidence-handling.md`](skill/references/evidence-handling.md).
 
 ## Developing the tool
 
