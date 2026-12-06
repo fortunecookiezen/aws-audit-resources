@@ -2,6 +2,13 @@
 
 ## execute [setup.sh](./setup.sh) and be done with it
 
+`setup.sh` sets up the bash and zsh prompts, installs `audit-report` (the
+helper that the copy-and-paste commands in
+[`../scripts/README.md`](../scripts/README.md) use to write markdown, text
+and JSON report files), Terraform, and iam-collect/iam-lens. CloudShell
+keeps your home directory between sessions, so run it once; `~/bin/audit-report`
+stays installed and on your `PATH` in later sessions.
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/fortunecookiezen/aws-audit-resources/refs/heads/main/cloudshell/setup.sh | bash -
 ```
@@ -66,6 +73,12 @@ compinit
 #allow tab completion in the middle of a word
 setopt COMPLETE_IN_WORD
 
+# allow # comments in pasted commands, as bash does
+setopt interactivecomments
+
+# ~/bin holds audit-report (see scripts/README.md)
+export PATH="$PATH:$HOME/.local/bin:$HOME/bin"
+
 # correction
 setopt correctall prompt_subst
 
@@ -117,6 +130,22 @@ PROMPT='[%n@%m] %c %F{green}$(parse_git_branch)%f %F{214}$(get_region)%f $ '
 # Amazon Q post block. Keep at the bottom of this file.
 [[ -f "${HOME}/.local/share/amazon-q/shell/zshrc.post.zsh" ]] && builtin source "${HOME}/.local/share/amazon-q/shell/zshrc.post.zsh"
 EOF
+```
+
+### install audit-report
+
+`audit-report` is the helper that every command in
+[`../scripts/README.md`](../scripts/README.md) pipes its result into, to
+write the same report as markdown, text and JSON files under
+`~/audit-reports/`. To install it by hand, paste that README's
+[Setup block](../scripts/README.md#setup-paste-once-per-session). It
+installs `~/bin/audit-report`, which persists between CloudShell sessions.
+`setup.sh` installs the same helper by reading it from that block, so
+there's only one copy to keep up to date. To have `setup.sh` take the helper
+from a release tag instead of `main`, set `AUDIT_RESOURCES_REF`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/fortunecookiezen/aws-audit-resources/refs/heads/main/cloudshell/setup.sh | AUDIT_RESOURCES_REF=v0.5.11 bash -
 ```
 
 ### install terraform

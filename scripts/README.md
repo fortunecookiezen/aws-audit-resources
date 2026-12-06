@@ -25,7 +25,10 @@ those when a result has to support a finding or an attestation.
    for Organizations.
 2. **Paste the [Setup](#setup-paste-once-per-session) block** once per
    CloudShell session. It installs a small helper, `~/bin/audit-report`,
-   that every command below uses to write its files.
+   that every command below uses to write its files. If you've set up
+   CloudShell with [`../cloudshell/setup.sh`](../cloudshell/README.md), the
+   helper is already installed and on your `PATH` in every session, so you
+   can skip this step.
 3. **Paste a command block.** Blocks with settings at the top (for example
    `ACCOUNT_ID=""`) can be pasted as they are to use the defaults, or edited
    first. Every block works in bash or zsh: anything with more than one step
@@ -195,11 +198,11 @@ aws sts get-caller-identity --query '[Account, Arn]' --output text && echo "Repo
 Before assuming the remote role _remember to export AUDIT_ROLE_ARN and
 AUDIT_SESSION_NAME_. Set the session name to who is collecting and when
 (`<auditor>-<YYYYMMDD>`), so the audited account's CloudTrail shows who made
-each call - see `../skill/SKILL.md`, Step 2. This sets credentials in the
-current shell and writes no files.
+each call - see `../skill/SKILL.md`, Step 2 (for example, `jdoe-20261013`).
+This sets credentials in the current shell and writes no files.
 
 ```bash
-export AUDIT_SESSION_NAME="<auditor>-<YYYYMMDD>"   # e.g. jdoe-20261013
+export AUDIT_SESSION_NAME="<auditor>-<YYYYMMDD>"
 eval $(aws sts assume-role --role-arn $AUDIT_ROLE_ARN \
 --role-session-name "$AUDIT_SESSION_NAME" | jq -r '.Credentials | "export AWS_ACCESS_KEY_ID=\(.AccessKeyId)\nexport AWS_SECRET_ACCESS_KEY=\(.SecretAccessKey)\nexport AWS_SESSION_TOKEN=\(.SessionToken)\n"')
 ```
