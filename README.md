@@ -153,10 +153,12 @@ Both install routes sign MCP requests with your **default** AWS credentials, in 
 2. Add an MCP server for this checkout only (Claude Code's `local` scope) that signs with that profile. `AWS_REGION` sets the default region for API calls; the endpoint stays `us-east-1`:
 
    ```bash
-   claude mcp add-json --scope local aws-audit-mcp '{"type":"stdio","command":"uvx","args":["mcp-proxy-for-aws-cli@latest","https://aws-mcp.us-east-1.api.aws/mcp","--profile","audit-<client>","--metadata","AWS_REGION=us-east-1"]}'
+   claude mcp add-json --scope local aws-audit-mcp '{"type":"stdio","command":"uvx","args":["mcp-proxy-for-aws@latest","https://aws-mcp.us-east-1.api.aws/mcp","--profile","audit-<client>","--metadata","AWS_REGION=us-east-1"]}'
    ```
 
    To work across several audited accounts, list more profiles after `--profile` (the first is the default); the agent then picks one per call.
+
+   This uses the `mcp-proxy-for-aws` package, the one `aws configure agent-toolkit` installs. AWS's MCP Server guide shows `mcp-proxy-for-aws-cli` instead, which runs the same proxy, but as of December 2026 it fails to install on a machine without a `uv` cache ("No solution found when resolving tool dependencies").
 
 3. If `aws configure agent-toolkit` or the plugin added a user-wide `aws-mcp` server, remove or disable it while auditing (`claude mcp remove aws-mcp -s user`, or turn it off in `/mcp`), so the agent can't fall back to your own credentials.
 

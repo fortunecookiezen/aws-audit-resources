@@ -109,9 +109,9 @@ The [Agent Toolkit for AWS](https://github.com/aws/agent-toolkit-for-aws) adds A
    ```
 3. Add an MCP server for this engagement that signs with that profile, then restart the session so it loads. `AWS_REGION` sets the default region for API calls; the endpoint stays `us-east-1`:
    ```bash
-   claude mcp add-json --scope local aws-audit-mcp '{"type":"stdio","command":"uvx","args":["mcp-proxy-for-aws-cli@latest","https://aws-mcp.us-east-1.api.aws/mcp","--profile","audit-<account_id>","--metadata","AWS_REGION=<region>"]}'
+   claude mcp add-json --scope local aws-audit-mcp '{"type":"stdio","command":"uvx","args":["mcp-proxy-for-aws@latest","https://aws-mcp.us-east-1.api.aws/mcp","--profile","audit-<account_id>","--metadata","AWS_REGION=<region>"]}'
    ```
-   For an audit covering several accounts, add each account's audit-role profile after `--profile` (the first is the default); then pass `aws_profile` on each call. Don't add `--read-only`: it removes `aws___run_script`, which leaves no account access at all. The audit role is what keeps calls read-only. It needs no extra IAM permission to be used through the MCP server, and every call it makes is checked against the role's own policies.
+   Use the package `mcp-proxy-for-aws`, as here, not `mcp-proxy-for-aws-cli` from AWS's MCP Server guide: as of December 2026 the `-cli` package fails to install without a `uv` cache. For an audit covering several accounts, add each account's audit-role profile after `--profile` (the first is the default); then pass `aws_profile` on each call. Don't add `--read-only`: it removes `aws___run_script`, which leaves no account access at all. The audit role is what keeps calls read-only. It needs no extra IAM permission to be used through the MCP server, and every call it makes is checked against the role's own policies.
 
 **Before the first account query in a session,** confirm which identity the MCP server signs with: run `aws___run_script` with the one-line script `await call_boto3(service_name="sts", operation_name="GetCallerIdentity")`. The `Arn` in its `return_value` must be the audit-role session from step 2. If it's anything else (for example, a user-wide `aws-mcp` server signed with the auditor's own profile), stop and use only the audit-role server for this account.
 
