@@ -3,7 +3,7 @@
 
 This doc maps each of the six audit areas to the current AWS Well-Architected Framework **Security Pillar** best-practice questions (SEC01–SEC10) and their individual best practices (`SECxx-BPyy`). It is meant to sit alongside CIS AWS Foundations Benchmark controls — the technical checks are the same; this adds the official AWS *why* (risk rationale, desired outcome) on top of each check.
 
-Best-practice text below is condensed/paraphrased from the AWS Well-Architected Framework Security Pillar docs (`docs.aws.amazon.com/wellarchitected`), current as of August 2026. Where a BP page covers more ground than the six audit areas, only the portion relevant to a concrete, checkable configuration is included.
+Best-practice text below is condensed/paraphrased from the AWS Well-Architected Framework Security Pillar docs (`docs.aws.amazon.com/wellarchitected`), current as of August 2026; IDs, titles and links rechecked in December 2026 (see `docs/maintaining-check-mappings.md` in the repository). Where a BP page covers more ground than the six audit areas, only the portion relevant to a concrete, checkable configuration is included.
 
 ---
 
@@ -127,7 +127,7 @@ Primary Security Pillar question: **SEC05 — How do you protect your network re
 - **Fail:** Databases or internal-only resources are placed in public subnets or have security groups allowing broad/internet-facing ingress.
 - **Remediation:** Redesign network layering so sensitive resources sit in private subnets, and scope security group rules to reference specific source security groups rather than open CIDR ranges.
 
-### SEC05-BP02 — Control traffic at all layers (security groups & NACLs)
+### SEC05-BP02 — Control traffic flow within your network layers (security groups & NACLs)
 - **Plain-language description:** Apply defense-in-depth for inbound/outbound traffic using security groups (stateful, instance-level firewall) together with network ACLs (stateless, subnet-level). Security group rules should reference other security groups where possible rather than open CIDR blocks, and resources shouldn't be directly internet-reachable without a load balancer/CloudFront in front of them.
 - **Pass:** No security group allows inbound traffic on sensitive/management ports (22, 3389, database ports like 3306/5432/1433/27017, etc.) from `0.0.0.0/0` or `::/0`; internet-facing compute sits behind a load balancer/CloudFront rather than being directly reachable; NACLs provide a secondary layer of restriction where used.
 - **Fail:** Any security group has an inbound rule with source `0.0.0.0/0` (or `::/0`) opening SSH/RDP or a database/admin port directly to the internet.
@@ -175,14 +175,14 @@ This is the single most directly relevant best practice for root-account auditin
 - [Data protection - Security Pillar](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/data-protection.html)
 - [Protecting data at rest - Security Pillar](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/protecting-data-at-rest.html)
 - [SEC01-BP02 Secure account root user and properties](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/sec_securely_operate_aws_account.html)
-- [SEC02-BP01 Use strong sign-in mechanisms](https://docs.aws.amazon.com/wellarchitected/latest/framework/sec_identities_enforce_mechanisms.html)
-- [SEC02-BP02 Use temporary credentials](https://docs.aws.amazon.com/wellarchitected/latest/framework/sec_identities_unique.html)
-- [SEC02-BP05 Audit and rotate credentials periodically](https://docs.aws.amazon.com/wellarchitected/latest/framework/sec_identities_audit.html)
-- [SEC03-BP07 Analyze public and cross-account access](https://docs.aws.amazon.com/wellarchitected/latest/framework/sec_permissions_analyze_cross_account.html)
-- [SEC04-BP01 Configure service and application logging](https://docs.aws.amazon.com/wellarchitected/latest/framework/sec_detect_investigate_events_app_service_logging.html)
-- [SEC04-BP02 Capture logs, findings, and metrics in standardized locations](https://docs.aws.amazon.com/wellarchitected/latest/framework/sec_detect_investigate_events_logs.html)
-- [SEC05-BP01 Create network layers](https://docs.aws.amazon.com/wellarchitected/2023-04-10/framework/sec_network_protection_create_layers.html)
-- [SEC05-BP02 Control traffic at all layers](https://docs.aws.amazon.com/wellarchitected/2023-04-10/framework/sec_network_protection_layered.html)
+- [SEC02-BP01 Use strong sign-in mechanisms](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/sec_identities_enforce_mechanisms.html)
+- [SEC02-BP02 Use temporary credentials](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/sec_identities_unique.html)
+- [SEC02-BP05 Audit and rotate credentials periodically](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/sec_identities_audit.html)
+- [SEC03-BP07 Analyze public and cross-account access](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/sec_permissions_analyze_cross_account.html)
+- [SEC04-BP01 Configure service and application logging](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/sec_detect_investigate_events_app_service_logging.html)
+- [SEC04-BP02 Capture logs, findings, and metrics in standardized locations](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/sec_detect_investigate_events_logs.html)
+- [SEC05-BP01 Create network layers](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/sec_network_protection_create_layers.html)
+- [SEC05-BP02 Control traffic flow within your network layers](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/sec_network_protection_layered.html)
 - [SEC05-BP04 Automate network protection](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/sec_network_auto_protect.html)
-- [SEC08-BP02 Enforce encryption at rest](https://docs.aws.amazon.com/wellarchitected/latest/framework/sec_protect_data_rest_encrypt.html)
+- [SEC08-BP02 Enforce encryption at rest](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/sec_protect_data_rest_encrypt.html)
 - [SEC08-BP04 Enforce access control](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/sec_protect_data_rest_access_control.html)

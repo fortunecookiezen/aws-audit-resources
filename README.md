@@ -173,6 +173,8 @@ A real audit run produces evidence with real account data in it: account IDs, IA
 
 Work in a clone separate from the one you audit with, on a branch, through pull requests. Never put real account data in commits, pull requests or test fixtures: use the documentation placeholder account IDs `111122223333` and `444455556666`, and check a diff for real identifiers before pushing. Test data for the skill's eval suite is synthetic and lives in `skill/evals/fixtures/`.
 
+When CIS, another framework or an AWS service changes, recheck the check catalog and its framework mappings with [`docs/maintaining-check-mappings.md`](docs/maintaining-check-mappings.md).
+
 ## Releases
 
 Audits run from a release tag, and each engagement records the tag it used. After merging changes to `main`, a maintainer tags a release:
