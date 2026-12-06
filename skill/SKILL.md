@@ -42,7 +42,7 @@ Fill in `engagement-info.md` with what's known (report status starts `DRAFT`, ac
 
 ## Step 2: Get the account data
 
-The account data this skill evaluates can come from any of three sources. Pick whichever the user has available.
+Every audit collects as the repo's read-only `<org_prefix>-CrossAccountSecurityAuditRole`, deployed from `cloudformation/security-audit-role.yml` (or the equivalent Terraform module) and assumed by the auditor. The snapshot comes from the collector run as that role (A), or, only when the auditor has nothing but exported files, from those files (B). The AWS MCP Server (C) runs alongside A as the same role, for follow-up questions while you work; it isn't a way to build the snapshot.
 
 ### A. Live AWS access via the repo's CrossAccountSecurityAuditRole (preferred when available)
 
@@ -84,9 +84,40 @@ This repo's `cloudformation/security-audit-role.yml` (or the equivalent `terrafo
 
 If the user has already exported account configuration (from the AWS console, Config, or another tool), build a JSON file matching `collect_aws_data.py`'s output schema by hand — see the script's docstring and the field names referenced throughout `references/check-catalog.md` for what each check expects.
 
-### C. AWS connector/MCP
+### C. AWS MCP Server (Agent Toolkit for AWS), as the audit role
 
-If an AWS MCP connector is available in this session, use it to gather the equivalent data points (IAM credential report, account summary, S3 public-access-block settings, CloudTrail trail configuration, security groups, EC2 instance metadata options) and assemble them into the same JSON schema before proceeding to Step 3.
+The [Agent Toolkit for AWS](https://github.com/aws/agent-toolkit-for-aws) adds AWS's managed MCP server, which lets you query the account (`aws___run_script`) and search current AWS documentation (`aws___search_documentation`, `aws___read_documentation`, `aws___get_regional_availability`) while you review findings, check exceptions and write up results. Use it alongside A, signed as the same audit role. It doesn't replace the collector:
+
+- **The snapshot comes only from `collect_aws_data.py` (A).** The MCP server's script sandbox can't run the collector (it blocks `boto3`, `os` and `sys`), and a snapshot assembled from MCP calls would differ from run to run, carry no tool version, and break retest diffs. If the collector can't be run, say so; don't build `snapshot.json` from MCP calls.
+- **MCP results are working notes, not evidence.** Findings come from `run_checks.py` on the snapshot. When an MCP answer supports a finding, an exception or an attestation, collect that fact with the collector or an evidence script in `scripts/` (for example `collect_admin_role_evidence.sh`, `collect_region_deny_scp_evidence.sh`, `list_account_policies.sh`) and cite that file.
+
+**Set it up** (once per engagement; the README's "Agent Toolkit for AWS (local installation)" section covers installing the toolkit and `uv`):
+
+1. Add a profile for the audit role to `~/.aws/config`, with the same session name as the collector (`$AUDIT_SESSION_NAME`, `<auditor>-<YYYYMMDD>`), so CloudTrail ties MCP calls to the same auditor and engagement:
+   ```ini
+   [profile audit-<account_id>]
+   role_arn = arn:aws:iam::<account_id>:role/<org_prefix>-CrossAccountSecurityAuditRole
+   source_profile = <the auditor's Identity Center profile in the trusted account>
+   role_session_name = <auditor>-<YYYYMMDD>
+   region = <the account's primary operating region>
+   ```
+   The role's trust policy is checked when this profile assumes it, on the auditor's machine, as for the collector. If the role was deployed with `RequireMFA=true`, the profile also needs `mfa_serial`, and the MCP server can't prompt for a code; deploy with `RequireMFA=false` for Identity Center sign-in, as A.1 says.
+2. Check the profile resolves to the audit role, not the auditor's own permission set:
+   ```bash
+   aws sts get-caller-identity --profile audit-<account_id>
+   # Arn must be arn:aws:sts::<account_id>:assumed-role/<org_prefix>-CrossAccountSecurityAuditRole/<auditor>-<YYYYMMDD>
+   ```
+3. Add an MCP server for this engagement that signs with that profile, then restart the session so it loads. `AWS_REGION` sets the default region for API calls; the endpoint stays `us-east-1`:
+   ```bash
+   claude mcp add-json --scope local aws-audit-mcp '{"type":"stdio","command":"uvx","args":["mcp-proxy-for-aws-cli@latest","https://aws-mcp.us-east-1.api.aws/mcp","--profile","audit-<account_id>","--metadata","AWS_REGION=<region>"]}'
+   ```
+   For an audit covering several accounts, add each account's audit-role profile after `--profile` (the first is the default); then pass `aws_profile` on each call. Don't add `--read-only`: it removes `aws___run_script`, which leaves no account access at all. The audit role is what keeps calls read-only. It needs no extra IAM permission to be used through the MCP server, and every call it makes is checked against the role's own policies.
+
+**Before the first account query in a session,** confirm which identity the MCP server signs with: run `aws___run_script` with the one-line script `await call_boto3(service_name="sts", operation_name="GetCallerIdentity")`. The `Arn` in its `return_value` must be the audit-role session from step 2. If it's anything else (for example, a user-wide `aws-mcp` server signed with the auditor's own profile), stop and use only the audit-role server for this account.
+
+**Writing queries:** `aws___run_script` runs a restricted Python. Import nothing; call AWS with `await call_boto3(service_name=..., operation_name=..., params=..., region_name=...)`. Operation names are PascalCase (`ListUsers`, not `list_users`), list and describe calls page through results automatically, dates come back as ISO strings, and `asyncio.gather` runs calls in parallel, for example across regions. The script's last expression comes back as `return_value` and anything it prints as `stdout`; both go into the conversation, so return counts and the specific items you need, not whole inventories.
+
+**What the client sees:** in the account's CloudTrail, MCP calls show the audit-role session as the identity, with `aws-mcp.amazonaws.com` as `userAgent`, `sourceIPAddress` and `invokedBy`, rather than the auditor's IP address. Note in the Testing Narrative that follow-up queries were made through the AWS MCP Server as that session. A client can deny such calls with the IAM condition key `aws:ViaAWSMCPService` (in the role or an SCP). If MCP calls fail with access denied while the collector works, that's the likely reason; carry on without C. Use C only where the engagement allows AI-assisted processing of the client's configuration: everything it returns goes into the conversation.
 
 ## Step 3: Run the checks
 
@@ -110,12 +141,12 @@ python3 scripts/run_checks.py "$AUDIT_DIR/snapshot.json" \
 
 ## Step 4: Build the report
 
-Build the Word report with `scripts/build_report.py`, from this skill directory, in the venv from Step 2 (if you used Step 2 B or C, create it as shown in Step 2 A.3 — `requirements.txt` includes the report builder's dependency):
+Build the Word report with `scripts/build_report.py`, from this skill directory, in the venv from Step 2 (if you used Step 2 B, create it as shown in Step 2 A.3 — `requirements.txt` includes the report builder's dependency):
 ```bash
 python3 scripts/build_report.py "$AUDIT_DIR/findings.json"
 # → $AUDIT_DIR/AWS_Security_Audit_<account_id>_<framework>_DRAFT.docx
 ```
-It reads `engagement-info.md` from the same directory (and `snapshot.json`, if present, for regions and the collecting identity), and fails with a clear message if `engagement-info.md` is missing, has a `Report Status` other than `DRAFT`/`FINAL`, or is missing a Testing Narrative row. For a retest, add `--label retest-1` (and optionally `--variant-note "Retest 1 - post-remediation"`); if the data came from exported files or a connector (Step 2 B/C) rather than the collector, say so with `--data-source "..."`. Run `python3 scripts/build_report.py --help` for all options.
+It reads `engagement-info.md` from the same directory (and `snapshot.json`, if present, for regions and the collecting identity), and fails with a clear message if `engagement-info.md` is missing, has a `Report Status` other than `DRAFT`/`FINAL`, or is missing a Testing Narrative row. For a retest, add `--label retest-1` (and optionally `--variant-note "Retest 1 - post-remediation"`); if the data came from exported files (Step 2 B) rather than the collector, say so with `--data-source "..."`. Run `python3 scripts/build_report.py --help` for all options.
 
 The report it produces has this structure:
 
