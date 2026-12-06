@@ -22,6 +22,7 @@ This repository is public and holds only tooling. Audit evidence never goes in i
 - **age** or **gpg** - only to close out an engagement into an encrypted archive (`brew install age`, or an existing GPG key)
 - **Optional:** Microsoft Word or LibreOffice, to read and check the generated report (building it doesn't need either)
 - **Optional:** [Claude Code](https://claude.com/claude-code), to run the audit as a Claude skill
+- **Optional:** the [Agent Toolkit for AWS](#agent-toolkit-for-aws-local-installation), for read-only follow-up questions to the AWS account and AWS documentation lookups while you run the audit with Claude
 
 ## Running an audit
 
@@ -97,6 +98,70 @@ bash scripts/archive_engagement.sh "$AUDIT_DIR" --manifest-only
 ```
 
 Then store the archive, test a restore, and record it in your engagement register, per [`evidence-handling.md`](skill/references/evidence-handling.md).
+
+## Agent Toolkit for AWS (local installation)
+
+The [Agent Toolkit for AWS](https://github.com/aws/agent-toolkit-for-aws) adds AWS's own skills and the managed **AWS MCP Server** to a coding agent such as Claude Code. The MCP server lets the agent search current AWS documentation and run read calls against an account (`aws___run_script` runs Python with AWS API access in a sandbox that AWS hosts, signed with your credentials).
+
+The audit doesn't need it. The collector, the checks and the report work the same without it, and **the snapshot from `collect_aws_data.py` stays the record of the audit**. Use the toolkit alongside the skill for:
+
+- follow-up questions while reviewing findings, such as "which principals can assume this role?" or "is this bucket's policy the reason it's public?";
+- checking an exception the client claims, before you attest it;
+- current AWS documentation, regional service availability and API details, when a check or a finding's wording depends on them.
+
+Results from the MCP server are working notes, not evidence. When something it shows supports a finding or an exception, collect it with the collector or an evidence script in `skill/scripts/`.
+
+### Install
+
+1. **Prerequisites:** AWS CLI 2.35.0 or later (`aws --version`) and [uv](https://docs.astral.sh/uv/), which runs the MCP proxy:
+
+   ```bash
+   curl -LsSf https://astral.sh/uv/install.sh | sh    # or: brew install uv
+   uvx --version
+   ```
+
+2. **Install the skills and the MCP server.** Either run AWS's setup wizard, which detects your coding agents, installs AWS's default skills into them and adds an `aws-mcp` server:
+
+   ```bash
+   aws configure agent-toolkit
+   ```
+
+   or, in Claude Code, install the `aws-core` plugin, which bundles the same skills and MCP server:
+
+   ```text
+   /plugin install aws-core@claude-plugins-official
+   ```
+
+3. **Verify:** `aws agent-toolkit list-available-skills --region us-east-1` lists AWS's skill catalog, and in Claude Code, `/mcp` shows `aws-mcp` as connected. (The Agent Toolkit service runs in `us-east-1`, whatever region you audit.)
+
+### Point it at the audit role, not your own credentials
+
+Both install routes sign MCP requests with your **default** AWS credentials, in every project. For an audit, sign them as the read-only audit role instead, so the agent can read what the collector reads and can change nothing, whatever it's asked to do.
+
+1. Add a profile for the audit role to `~/.aws/config`, with the session name you'd use for the collector, so the account's CloudTrail shows who made each call:
+
+   ```ini
+   [profile audit-<client>]
+   role_arn = arn:aws:iam::<account_id>:role/<org_prefix>-CrossAccountSecurityAuditRole
+   source_profile = <your Identity Center profile>
+   role_session_name = <auditor>-<YYYYMMDD>
+   region = us-east-1
+   ```
+
+2. Add an MCP server for this checkout only (Claude Code's `local` scope) that signs with that profile. `AWS_REGION` sets the default region for API calls; the endpoint stays `us-east-1`:
+
+   ```bash
+   claude mcp add-json --scope local aws-audit-mcp '{"type":"stdio","command":"uvx","args":["mcp-proxy-for-aws-cli@latest","https://aws-mcp.us-east-1.api.aws/mcp","--profile","audit-<client>","--metadata","AWS_REGION=us-east-1"]}'
+   ```
+
+   To work across several audited accounts, list more profiles after `--profile` (the first is the default); the agent then picks one per call.
+
+3. If `aws configure agent-toolkit` or the plugin added a user-wide `aws-mcp` server, remove or disable it while auditing (`claude mcp remove aws-mcp -s user`, or turn it off in `/mcp`), so the agent can't fall back to your own credentials.
+
+### Before using it on a client account
+
+- **Data handling:** whatever the MCP server returns goes into the agent's conversation, the same as anything else Claude reads during the audit. Make sure the engagement allows AI-assisted processing of the client's configuration, and treat transcripts like the rest of the engagement's data (see [Where audit data lives](#where-audit-data-lives)).
+- **Client controls:** AWS sets the IAM condition key `aws:ViaAWSMCPService` (and `aws:CalledViaAWSMCP`) on calls the MCP server makes, so a client can restrict or deny agent-made calls in the audit role or an SCP. If they deny them, the toolkit won't work in that account; the collector is unaffected.
 
 ## Where audit data lives
 
