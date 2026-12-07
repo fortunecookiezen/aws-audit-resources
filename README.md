@@ -7,8 +7,8 @@ This repository is public and holds only tooling. Audit evidence never goes in i
 ## What's here
 
 - [`skill/`](skill/SKILL.md) - the audit skill: `SKILL.md` (the procedure), `scripts/` (collector, checks, report builder, archive script, and every script that writes evidence files), `references/` (framework mappings, check catalog, exceptions, retesting and evidence handling)
-- [`cloudformation/`](cloudformation/README.md) - CloudFormation templates for cross-account security audit and incident-response roles, IAM Access Analyzer, and AWS Config
-- [`terraform/`](terraform/README.md) - Terraform modules that create the same resources as the CloudFormation templates
+- [`cloudformation/`](cloudformation/README.md) - the CloudFormation template for the read-only cross-account audit role
+- [`terraform/`](terraform/README.md) - a Terraform module that creates the same role
 - [`cloudshell/`](cloudshell/README.md) - setup for using AWS CloudShell as an audit workstation
 - [`scripts/`](scripts/README.md) - copy-and-paste AWS CloudShell commands for ad hoc audit work, each writing a human-readable report as markdown, text and JSON files to download or commit to a private engagement repository; scripts that write evidence files live in `skill/scripts/`
 - `tag_release.sh` - tags a release of the tooling (maintainers; see [Releases](#releases))
