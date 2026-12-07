@@ -114,6 +114,10 @@ The report's Key Findings section lists exactly these blocking items, grouped by
 
 To change the standard, set `- Pass Criteria: <severity>` in `engagement-info.md`. It names the lowest severity that must be remediated: `Critical`, `High`, `Medium` (the default) or `Low`. Findings below it must be remediated or risk-accepted. With `High`, an accepted Medium no longer blocks; with `Low`, nothing can be accepted.
 
+## Security Hub CSPM counterparts
+
+`scripts/securityhub_map.py` lists, for 46 of the 50 checks, the Security Hub CSPM control IDs that test the same thing (for example `IAM.9` for `root_mfa_enabled`). `run_checks.py` uses it to compare each check with Security Hub's findings; the comparison is informational and changes no finding. A check added here that has a Security Hub counterpart gets an entry there too; recheck the IDs with `docs/maintaining-check-mappings.md`.
+
 ## Status values
 
 Each finding has a `status` of `"pass"`, `"fail"`, or `"accepted"`. `"accepted"` means the underlying fact is still true and still shown in the report, but an auditor has explicitly risk-accepted it via an `--exceptions` file rather than it being an open issue — see `references/exceptions-and-exclusions.md`. `root_mfa_enabled`, `root_hardware_mfa`, and `root_not_used_routinely` can also resolve to an ordinary `"pass"` (not `"accepted"`) when root credentials are centrally managed via AWS Organizations, either auto-detected from the snapshot's `organization` data or attested in the exceptions file; `"accepted"` comes from `accepted_admin_principals` (for `iam_no_full_admin_policy`, a specific named role/user/group), `root_break_glass_events` (for `root_not_used_routinely`, a documented emergency sign-in backed by evidence), or an `accepted_findings` rule (any other check except the root checks, for a specific resource, with an approver and a review-by date).

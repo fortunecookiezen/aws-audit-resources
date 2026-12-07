@@ -63,6 +63,7 @@ import re
 import sys
 from datetime import datetime, timezone
 
+from securityhub_map import SCOPE_NOTES, SECURITYHUB_CONTROLS
 from tool_version import tool_version, version_problem
 
 
@@ -2535,6 +2536,70 @@ def check_resources_outside_operating_regions(snap, operating, findings, invento
     return results
 
 
+def compare_with_securityhub(snap, findings, checks_evaluated):
+    """Each evaluated check with Security Hub CSPM counterparts
+    (securityhub_map), compared with Security Hub's own findings for those
+    controls in the collected regions. Informational: it changes no finding.
+    A check fails here if any of its results failed or was accepted, and
+    Security Hub fails if any active, unsuppressed finding for its controls
+    is FAILED."""
+    sh = snap.get("securityhub")
+    if sh is None:
+        return {"available": False, "reason": "The snapshot has no Security Hub data.", "rows": []}
+    enabled = [r for r in sh.get("regions") or [] if r.get("enabled")]
+    if not enabled:
+        return {"available": False, "reason": "Security Hub CSPM isn't enabled in any collected region.",
+                "rows": []}
+    if not any("control_findings" in r for r in enabled):
+        return {"available": False, "reason": "The snapshot predates collection of Security Hub findings "
+                                              "(collector v0.7.0).", "rows": []}
+    if not any(r.get("standards") for r in enabled):
+        return {"available": False, "reason": "Security Hub CSPM is enabled but no security standard is turned "
+                                              "on in any collected region, so it has no control findings to "
+                                              "compare.", "rows": []}
+    compared = sorted(r["region"] for r in enabled if r.get("control_findings") is not None)
+    failed_regions = sorted(r["region"] for r in enabled if r.get("control_findings") is None)
+    unique = {}
+    for r in enabled:
+        for x in r.get("control_findings") or []:
+            unique.setdefault(x.get("id") or id(x), x)
+    by_control = {}
+    for x in unique.values():
+        by_control.setdefault(x.get("control_id"), []).append(x)
+
+    rows = []
+    for check_id in checks_evaluated:
+        controls = SECURITYHUB_CONTROLS.get(check_id)
+        if not controls:
+            continue
+        ours = [f for f in findings if f["check_id"] == check_id]
+        ours_failed = sorted({f["resource"] for f in ours if f["status"] in ("fail", "accepted")})
+        theirs = [x for c in controls for x in by_control.get(c, [])]
+        suppressed = [x for x in theirs if x.get("workflow") == "SUPPRESSED"]
+        sh_failed = sorted({x.get("resource_id") or "?" for x in theirs
+                            if x.get("status") == "FAILED" and x.get("workflow") != "SUPPRESSED"})
+        evaluated = any(x.get("status") in ("PASSED", "FAILED") for x in theirs)
+        if not evaluated:
+            outcome = "not_evaluated"
+        elif bool(ours_failed) == bool(sh_failed):
+            outcome = "agree"
+        else:
+            outcome = "security_hub_only" if sh_failed else "audit_only"
+        rows.append({
+            "check_id": check_id,
+            "controls": controls,
+            "outcome": outcome,
+            "audit": {"failed": len(ours_failed), "passed": sum(1 for f in ours if f["status"] == "pass"),
+                      "failed_resources": ours_failed},
+            "security_hub": {"failed": len(sh_failed),
+                             "passed": len({x.get("resource_id") for x in theirs if x.get("status") == "PASSED"}),
+                             "suppressed": len(suppressed), "failed_resources": sh_failed},
+            "scope_note": SCOPE_NOTES.get(check_id),
+        })
+    return {"available": True, "reason": None, "regions": compared, "regions_failed": failed_regions,
+            "rows": rows}
+
+
 def _services_not_offered(snap):
     return {section: data["not_offered"] for section, data in snap.items()
             if isinstance(data, dict) and data.get("not_offered")}
@@ -3081,6 +3146,9 @@ def run(snapshot, framework, exceptions=None, base_dir=None, operating_regions=N
         # {section: [region]}: collected regions where AWS doesn't offer the
         # section's service, so they weren't queried and have no findings.
         "services_not_offered": _services_not_offered(snapshot),
+        # Informational: each check's result next to Security Hub CSPM's for
+        # the same controls (compare_with_securityhub).
+        "securityhub_comparison": compare_with_securityhub(snapshot, findings, checks_evaluated),
         # Where that came from: "ssm", "boto3 <version>" or None (older snapshot).
         "service_availability_source": _service_availability_source(snapshot),
         "advisory_findings": sum(1 for f in findings if f.get("advisory")),
@@ -3170,6 +3238,18 @@ def main():
     )
     for check_id, calls in result["summary"]["checks_incomplete"].items():
         print(f"WARNING: {check_id} is incomplete - failed during collection: {'; '.join(calls)}", file=sys.stderr)
+    comparison = result["summary"]["securityhub_comparison"]
+    if comparison["available"]:
+        rows = comparison["rows"]
+        differ = [r for r in rows if r["outcome"] in ("security_hub_only", "audit_only")]
+        print(f"Security Hub CSPM comparison ({', '.join(comparison['regions'])}): "
+              f"{sum(r['outcome'] == 'agree' for r in rows)} agree, {len(differ)} differ, "
+              f"{sum(r['outcome'] == 'not_evaluated' for r in rows)} not evaluated by Security Hub.", file=sys.stderr)
+        for r in differ:
+            side = "Security Hub fails it" if r["outcome"] == "security_hub_only" else "only this audit fails it"
+            print(f"  {r['check_id']} ({', '.join(r['controls'])}): {side}", file=sys.stderr)
+    else:
+        print(f"Security Hub CSPM comparison: not available. {comparison['reason']}", file=sys.stderr)
     if not result["summary"]["collection_errors_recorded"]:
         print("NOTE: this snapshot has no collection_errors (collected before the collector recorded them), "
               "so a failed API call can't be told from an empty result. Collect again to rule that out.",

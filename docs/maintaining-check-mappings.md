@@ -135,12 +135,22 @@ Look for changes in:
 
 Record what changed and what you did about it in the review log below.
 
-### 4. Recheck Security Hub's CIS versions
+### 4. Recheck the Security Hub CSPM counterparts
 
-Search for `Security Hub CIS AWS Foundations Benchmark versions`. Record the
-supported versions. This bounds any comparison between the skill's checks
-and Security Hub (change 4 in the
-[toolkit assessment](agent-toolkit-assessment.md#proposed-changes)).
+`skill/scripts/securityhub_map.py` maps checks to Security Hub control IDs
+for the comparison `run_checks.py` makes. Read the Security Hub controls
+reference page for each service it names (for example
+`https://docs.aws.amazon.com/securityhub/latest/userguide/iam-controls.html`)
+and confirm that each control still exists, its title still tests what the
+check tests, and its parameter defaults (such as `CloudWatch.16`'s
+`minRetentionTime` of 365 days, or `RDS.11`'s `backupRetentionMinimum` of
+7) still match the check's threshold. Add a scope note where they cover
+different resources. Look for new controls that match a check without one.
+
+Also record which CIS versions Security Hub supports (the "Version
+comparison" table on
+`https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html`
+maps each control to its CIS requirement in each version).
 
 ### 5. Recheck CIS, SOC 2 and ISO references by hand
 
@@ -169,7 +179,8 @@ With the `aws-docs` server added, in a clone of this repository:
 > server's read and search tools. Report each Well-Architected ID the skill
 > cites with its current title and whether the reference's title and link
 > match, every broken or redirected link, any AWS default or regional change
-> that affects a check, and Security Hub's supported CIS versions, each with
+> that affects a check, whether each control in skill/scripts/securityhub_map.py still exists and
+> tests the same thing, and Security Hub's supported CIS versions, each with
 > the URL you read. Don't edit files and don't change any CIS, SOC 2 or ISO
 > reference.
 
