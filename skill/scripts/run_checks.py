@@ -2535,6 +2535,17 @@ def check_resources_outside_operating_regions(snap, operating, findings, invento
     return results
 
 
+def _services_not_offered(snap):
+    return {section: data["not_offered"] for section, data in snap.items()
+            if isinstance(data, dict) and data.get("not_offered")}
+
+
+def _service_availability_source(snap):
+    services = ((snap.get("service_availability") or {}).get("services") or {}).values()
+    sources = sorted({e.get("source") for e in services if e.get("source")})
+    return ", ".join(sources) or None
+
+
 def _region_warnings(snap, operating):
     """Warnings about the declared operating regions and what was collected,
     and {check_id: [reason]} for checks the gaps leave incomplete."""
@@ -3067,6 +3078,11 @@ def run(snapshot, framework, exceptions=None, base_dir=None, operating_regions=N
         "region_deny_scp": ({"denied_regions": "all non-operating" if denied == "all" else sorted(denied),
                              "note": scp_note} if scp_note else None),
         "region_warnings": region_warnings,
+        # {section: [region]}: collected regions where AWS doesn't offer the
+        # section's service, so they weren't queried and have no findings.
+        "services_not_offered": _services_not_offered(snapshot),
+        # Where that came from: "ssm", "boto3 <version>" or None (older snapshot).
+        "service_availability_source": _service_availability_source(snapshot),
         "advisory_findings": sum(1 for f in findings if f.get("advisory")),
         "audit_result": audit_result(findings, remediate_threshold, checks_skipped, skipped_reasons, incomplete,
                                      below_threshold, conditional_pass, _reference_now(snapshot).date()),

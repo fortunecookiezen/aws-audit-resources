@@ -41,6 +41,7 @@ Output schema (top level):
       "regions": ["us-east-1", ...],
       "enabled_regions": ["us-east-1", ...],
       "region_opt_in_status": {"us-east-1": "opt-in-not-required", "af-south-1": "not-opted-in", ...},
+      "service_availability": {"ssm_error": null, "services": {"guardduty": {"source": "ssm", "regions": [...]}, ...}},
       "iam": { ... },
       "s3": { ... },            # each bucket also carries "region" (from GetBucketLocation)
       "cloudtrail": { ... },
@@ -73,6 +74,14 @@ Output schema (top level):
          "error_code": "UnauthorizedOperation", "message": "..."}, ...
       ]
     }
+
+Each regional section below also lists "not_offered": the collected regions
+where AWS doesn't offer that service, which weren't queried. Service
+availability comes from AWS's public SSM parameters
+(/aws/service/global-infrastructure/services/<service>/regions), or, where
+the audit role can't read them, from the region data bundled with the pinned
+boto3 version; "source" records which. A region that source doesn't know
+about is always queried.
 
 Any section can be missing or partial (e.g. if the caller lacks a permission,
 or a user hand-builds a subset of this schema from exported files) — run_checks.py
@@ -181,6 +190,78 @@ def collect_enabled_regions(session):
     if regions is None:
         return None
     return {r["RegionName"]: r.get("OptInStatus") for r in sorted(regions, key=lambda r: r["RegionName"])}
+
+
+# Snapshot section of each regional service -> its service code, which is the
+# same in boto3 and in the SSM global-infrastructure parameters. EC2/VPC and
+# CloudTrail are offered in every region and are always collected.
+SERVICE_FOR_SECTION = {
+    "guardduty": "guardduty",
+    "securityhub": "securityhub",
+    "inspector": "inspector2",
+    "access_analyzer": "accessanalyzer",
+    "config": "config",
+    "logs": "logs",
+    "rds": "rds",
+    "kms": "kms",
+    "secretsmanager": "secretsmanager",
+    "dynamodb": "dynamodb",
+    "elasticache": "elasticache",
+    "ebs": "ec2",
+    "ecr": "ecr",
+    "sns": "sns",
+}
+# Regions each source knows about: a region missing from this list is newer
+# than the source, so its absence from a service's list proves nothing.
+REFERENCE_SERVICE = "ec2"
+
+
+def collect_service_availability(session):
+    """{"ssm_error", "services": {service: {"source", "regions"}}}: the regions
+    where AWS offers each regional service the collector queries. Read from
+    AWS's public SSM parameters; if the role can't read them (the
+    ssm:GetParametersByPath statement in the audit role is newer than some
+    deployments), from the data bundled with the pinned boto3 version, which
+    is repeatable but only as current as that version. An empty answer means
+    "unknown" (regions None), never "offered nowhere"."""
+    out = {"ssm_error": None, "services": {}}
+    ssm = session.client("ssm", region_name="us-east-1")
+    bundled = f"boto3 {boto3.__version__}"
+    for service in sorted(set(SERVICE_FOR_SECTION.values()) | {REFERENCE_SERVICE}):
+        regions = None
+        if out["ssm_error"] is None:
+            try:
+                params = _paginate(ssm, "get_parameters_by_path", "Parameters",
+                                   Path=f"/aws/service/global-infrastructure/services/{service}/regions")
+                regions = sorted({p["Value"] for p in params}) or None
+            except ClientError as e:
+                out["ssm_error"] = e.response.get("Error", {}).get("Code", "Unknown")
+            except BotoCoreError as e:
+                out["ssm_error"] = type(e).__name__
+            if out["ssm_error"]:
+                print(f"  [info] SSM public parameters not readable ({out['ssm_error']}); using the region "
+                      f"data bundled with {bundled}. Redeploy the audit role to add ssm:GetParametersByPath.",
+                      file=sys.stderr)
+        if regions is not None:
+            out["services"][service] = {"source": "ssm", "regions": regions}
+        else:
+            out["services"][service] = {"source": bundled,
+                                        "regions": sorted(session.get_available_regions(service)) or None}
+    return out
+
+
+def offered_regions(availability, section, regions):
+    """(regions to query, regions where the section's service isn't offered).
+    A region is skipped only when the availability source knows the region
+    and says the service isn't there."""
+    service = SERVICE_FOR_SECTION.get(section)
+    services = (availability or {}).get("services") or {}
+    entry = services.get(service) or {}
+    known = (services.get(REFERENCE_SERVICE) or {})
+    if entry.get("regions") is None or known.get("source") != entry.get("source") or known.get("regions") is None:
+        return list(regions), []
+    skip = [r for r in regions if r in known["regions"] and r not in entry["regions"]]
+    return [r for r in regions if r not in skip], skip
 
 
 # Every failed call, written to the snapshot as collection_errors, tagged
@@ -1397,6 +1478,8 @@ def main():
               "Resources there won't be found, so a check for resources outside the operating regions "
               "will be incomplete. Use --all-regions for an audit.", file=sys.stderr)
 
+    availability = collect_service_availability(session)
+
     snapshot = {
         "collected_at": utcnow_iso(),
         "tool_version": version,
@@ -1408,6 +1491,7 @@ def main():
         # region that wasn't collected from one that can't hold resources.
         "enabled_regions": enabled,
         "region_opt_in_status": region_opt_in,
+        "service_availability": availability,
     }
 
     print("Collecting IAM...", file=sys.stderr)
@@ -1434,28 +1518,34 @@ def main():
     CURRENT_SECTION = "organization"
     snapshot["organization"] = collect_organization(session)
 
-    # Regional services, collected from the same regions as EC2/VPC.
+    # Regional services, collected from the same regions as EC2/VPC, except
+    # where AWS doesn't offer the service (see collect_service_availability).
     for section, label, collect in (
-        ("guardduty", "GuardDuty", lambda: collect_guardduty(session, regions)),
-        ("securityhub", "Security Hub", lambda: collect_securityhub(session, regions)),
-        ("inspector", "Inspector", lambda: collect_inspector(session, regions, account_id)),
-        ("access_analyzer", "IAM Access Analyzer", lambda: collect_access_analyzer(session, regions)),
-        ("config", "AWS Config", lambda: collect_config(session, regions)),
-        ("logs", "CloudWatch Logs", lambda: collect_logs(session, regions)),
-        ("rds", "RDS", lambda: collect_rds(session, regions)),
-        ("kms", "KMS", lambda: collect_kms(session, regions)),
-        ("secretsmanager", "Secrets Manager", lambda: collect_secretsmanager(session, regions)),
-        ("dynamodb", "DynamoDB", lambda: collect_dynamodb(session, regions)),
-        ("elasticache", "ElastiCache", lambda: collect_elasticache(session, regions)),
-        ("ebs", "EBS", lambda: collect_ebs(session, regions)),
-        ("ecr", "ECR", lambda: collect_ecr(session, regions)),
-        ("sns", "SNS", lambda: collect_sns(session, regions)),
-        ("wafv2", "WAF (CloudFront web ACL logging)", lambda: collect_wafv2(session)),
-        ("support", "AWS Support plan", lambda: collect_support(session)),
+        ("guardduty", "GuardDuty", lambda rs: collect_guardduty(session, rs)),
+        ("securityhub", "Security Hub", lambda rs: collect_securityhub(session, rs)),
+        ("inspector", "Inspector", lambda rs: collect_inspector(session, rs, account_id)),
+        ("access_analyzer", "IAM Access Analyzer", lambda rs: collect_access_analyzer(session, rs)),
+        ("config", "AWS Config", lambda rs: collect_config(session, rs)),
+        ("logs", "CloudWatch Logs", lambda rs: collect_logs(session, rs)),
+        ("rds", "RDS", lambda rs: collect_rds(session, rs)),
+        ("kms", "KMS", lambda rs: collect_kms(session, rs)),
+        ("secretsmanager", "Secrets Manager", lambda rs: collect_secretsmanager(session, rs)),
+        ("dynamodb", "DynamoDB", lambda rs: collect_dynamodb(session, rs)),
+        ("elasticache", "ElastiCache", lambda rs: collect_elasticache(session, rs)),
+        ("ebs", "EBS", lambda rs: collect_ebs(session, rs)),
+        ("ecr", "ECR", lambda rs: collect_ecr(session, rs)),
+        ("sns", "SNS", lambda rs: collect_sns(session, rs)),
+        ("wafv2", "WAF (CloudFront web ACL logging)", lambda rs: collect_wafv2(session)),
+        ("support", "AWS Support plan", lambda rs: collect_support(session)),
     ):
         print(f"Collecting {label}...", file=sys.stderr)
         CURRENT_SECTION = section
-        snapshot[section] = collect()
+        query, not_offered = offered_regions(availability, section, regions)
+        if not_offered:
+            print(f"  not offered in: {', '.join(not_offered)}", file=sys.stderr)
+        snapshot[section] = collect(query)
+        if section in SERVICE_FOR_SECTION:
+            snapshot[section]["not_offered"] = not_offered
 
     if not args.no_change_events:
         print("Collecting CloudTrail change events (management evidence change sample)...", file=sys.stderr)

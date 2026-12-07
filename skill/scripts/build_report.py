@@ -1187,6 +1187,15 @@ def build_detailed(doc, ctx, number):
             rp.add_run(f0["remediation"])
 
 
+# Display names for snapshot sections in "Services not offered".
+SECTION_LABELS = {
+    "guardduty": "GuardDuty", "securityhub": "Security Hub", "inspector": "Inspector",
+    "access_analyzer": "IAM Access Analyzer", "config": "AWS Config", "logs": "CloudWatch Logs",
+    "rds": "RDS", "kms": "KMS", "secretsmanager": "Secrets Manager", "dynamodb": "DynamoDB",
+    "elasticache": "ElastiCache", "ebs": "EBS", "ecr": "ECR", "sns": "SNS",
+}
+
+
 def build_region_scope(doc, ctx):
     """The Regions subsection: operating regions, what was collected, and a
     per-region footprint table."""
@@ -1216,6 +1225,16 @@ def build_region_scope(doc, ctx):
         add_bullet(doc, scp["note"], bold_prefix="Region-deny SCP: ")
     for w in s.get("region_warnings") or []:
         add_bullet(doc, w, bold_prefix="Warning: ")
+    not_offered = s.get("services_not_offered") or {}
+    if not_offered:
+        by_region = {}
+        for section, regions in not_offered.items():
+            for r in regions:
+                by_region.setdefault(r, []).append(SECTION_LABELS.get(section, section))
+        add_bullet(doc, "AWS doesn't offer these services in these regions, so they weren't checked there: "
+                   + "; ".join(f"{r}: {', '.join(sorted(v))}" for r, v in sorted(by_region.items()))
+                   + f" (source: {s.get('service_availability_source') or 'unknown'}).",
+                   bold_prefix="Services not offered: ")
 
     inventory = _region_inventory(ctx["snapshot"]) if ctx["snapshot"] else None
     status = {}
@@ -1233,8 +1252,9 @@ def build_region_scope(doc, ctx):
             "—" if not operating else ("Yes" if region in operating else "No"),
             "Not collected" if region not in collected else
             "—" if inventory is None else str(len(inventory.get(region) or [])),
-            *(status.get((c, region), "—") for c in ("guardduty_enabled", "securityhub_enabled",
-                                                     "config_recorder_enabled")),
+            *(status.get((c, region), "Not offered" if region in not_offered.get(sec, []) else "—")
+              for c, sec in (("guardduty_enabled", "guardduty"), ("securityhub_enabled", "securityhub"),
+                             ("config_recorder_enabled", "config"))),
         ))
     doc.add_paragraph("Resources counts exclude AWS-created defaults (default VPC and security group, "
                       "AWS-managed keys, service-owned secrets).")

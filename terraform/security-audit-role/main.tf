@@ -180,6 +180,16 @@ data "aws_iam_policy_document" "supplemental_read_only" {
     resources = ["*"]
   }
 
+  statement {
+    # AWS's public parameters listing which regions offer each service. The
+    # collector reads them so it doesn't report a service as missing in a region
+    # where AWS doesn't offer it. Public parameters only: no parameter in the
+    # audited account can be read with this statement.
+    sid       = "ServiceAvailability"
+    actions   = ["ssm:GetParametersByPath"]
+    resources = ["arn:${data.aws_partition.current.partition}:ssm:*::parameter/aws/service/global-infrastructure/*"]
+  }
+
   # organizations:DescribeOrganization works from any member account (org id,
   # management account id, feature set) - used to give the report context even
   # when the next permission can't be exercised.
@@ -240,7 +250,6 @@ data "aws_iam_policy_document" "supplemental_read_only" {
       "codedeploy:List*",
       "codepipeline:Get*",
       "codepipeline:List*",
-      "codestar:List*",
       "codestar-connections:List*",
       "codestar-notifications:List*",
     ]

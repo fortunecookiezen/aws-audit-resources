@@ -59,6 +59,10 @@ The rest of `AWSManagementConsoleBasicUserAccess` is deliberately not granted, a
 
 `cloudtrail:LookupEvents` was added to the `CloudTrail` Sid (template version 3.4) so the audit skill's collector can read CloudTrail event history, from which it samples recent security-relevant changes for management evidence (see [`skill/references/management-evidence.md`](../skill/references/management-evidence.md)). `job-function/ViewOnlyAccess` may already grant it; it's listed explicitly so the sample doesn't depend on that.
 
+A `ServiceAvailability` Sid (template version 3.5) grants `ssm:GetParametersByPath` on AWS's public parameters under `/aws/service/global-infrastructure/` only. The collector reads from them which regions offer each regional service it checks, so it doesn't query a service where AWS doesn't offer it or report the service missing there. The resource ARN has no account ID, so the statement can't read any parameter stored in the audited account. With a role older than 3.5, the collector uses the region data bundled with its pinned boto3 version instead, and records that in the snapshot.
+
+Template version 3.5 also drops `codestar:List*` from the `CodeStar` Sid: AWS discontinued CodeStar in 2024, and IAM no longer recognizes the `codestar:` prefix. `codestar-connections:` and `codestar-notifications:` are still granted.
+
 ### Trust policy (security-audit-role)
 
 The trust policy allows `sts:AssumeRole` from principals in the account identified by the `PrincipalAccountId` parameter (via the `aws:PrincipalAccount` condition, since AWS IAM Identity Center permission set role ARNs contain a generated path segment that can't be referenced directly as an IAM `Principal`). Two additional parameters narrow this further:
