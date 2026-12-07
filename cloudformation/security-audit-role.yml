@@ -2,9 +2,9 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: >
   'Creates a role that authorizes cross-account access from one aws account to a security audit role in another account.
   Grants access to the ViewOnlyAccess and SecurityAudit managed job functions in the target account. Deploy only in a single region.
-  Last updated at 2026-12-01 by phillips.james@gmail.com'
+  Last updated at 2026-12-06 by phillips.james@gmail.com'
 Metadata:
-  Version: "3.4"
+  Version: "3.5"
 Parameters:
   Contact:
     Type: String
@@ -194,6 +194,15 @@ Resources:
                 Sid: STSCallerIdentity
               - Effect: Allow
                 Action:
+                - ssm:GetParametersByPath
+                Resource: !Sub "arn:${AWS::Partition}:ssm:*::parameter/aws/service/global-infrastructure/*"
+                Sid: ServiceAvailability
+                # AWS's public parameters listing which regions offer each service. The
+                # collector reads them so it doesn't report a service as missing in a region
+                # where AWS doesn't offer it. Public parameters only: no parameter in the
+                # audited account can be read with this statement.
+              - Effect: Allow
+                Action:
                 - organizations:DescribeOrganization
                 - iam:ListOrganizationsFeatures
                 - iam:ListEntitiesForPolicy
@@ -248,7 +257,6 @@ Resources:
                 - codedeploy:List*
                 - codepipeline:Get*
                 - codepipeline:List*
-                - codestar:List*
                 - codestar-connections:List*
                 - codestar-notifications:List*
                 Resource: "*"
