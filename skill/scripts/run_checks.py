@@ -196,7 +196,9 @@ CHECKS_META = {
         "title": "S3 bucket has access logging enabled",
         "area": "S3",
         "severity": "Medium",
-        "remediation": "Enable S3 server access logging (or CloudTrail S3 data events) delivered to a dedicated, access-restricted bucket.",
+        "remediation": ("Enable S3 server access logging on the bucket, delivered to a dedicated, access-restricted "
+                        "log bucket. CloudTrail S3 data events record object-level API calls but don't satisfy "
+                        "this check."),
         # CIS 4.8/4.9 are object-level logging through CloudTrail data
         # events, not server access logging, and no CIS v7.0.0 control asks
         # for server access logging on every bucket (4.4 covers the
