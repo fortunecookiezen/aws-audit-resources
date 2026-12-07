@@ -197,7 +197,11 @@ CHECKS_META = {
         "area": "S3",
         "severity": "Medium",
         "remediation": "Enable S3 server access logging (or CloudTrail S3 data events) delivered to a dedicated, access-restricted bucket.",
-        "refs": {"cis": "4.8, 4.9", "well_architected": "SEC04-BP01", "soc2": "CC7.1", "iso27001": "A.8.15"},
+        # CIS 4.8/4.9 are object-level logging through CloudTrail data
+        # events, not server access logging, and no CIS v7.0.0 control asks
+        # for server access logging on every bucket (4.4 covers the
+        # CloudTrail bucket only; see cloudtrail_bucket_access_logging).
+        "refs": {"cis": _NOT_CIS, "well_architected": "SEC04-BP01", "soc2": "CC7.1", "iso27001": "A.8.15"},
     },
     "cloudtrail_multi_region_enabled": {
         "title": "A multi-region CloudTrail trail is enabled and logging",

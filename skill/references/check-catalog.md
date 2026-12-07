@@ -20,7 +20,7 @@ Master list of the automated checks this skill runs. Each row maps one `check_id
 | `s3_block_public_access` | S3 | Critical³ | 3.1.4 | SEC03-BP07 | CC6.1, CC6.6 | A.5.15 |
 | `s3_bucket_https_only` | S3 | Medium | 3.1.1 | SEC08-BP04 | CC6.7 | A.8.24 |
 | `s3_bucket_mfa_delete` | S3 | Low | 3.1.2 | SEC08-BP04 | CC6.7 | A.8.24 |
-| `s3_bucket_logging_enabled`¹² | S3 | Medium | 4.8, 4.9 | SEC04-BP01 | CC7.1 | A.8.15 |
+| `s3_bucket_logging_enabled`¹² | S3 | Medium | — | SEC04-BP01 | CC7.1 | A.8.15 |
 | `cloudtrail_multi_region_enabled` | Logging | Critical | 4.1 | SEC04-BP01 | CC7.1, CC7.2 | A.8.15 |
 | `cloudtrail_log_file_validation` | Logging | Medium | 4.2 | SEC04-BP01 | CC7.1 | A.5.28 |
 | `cloudtrail_bucket_access_logging`⁴ | Logging | Medium | 4.4 | SEC04-BP02 | CC6.1 | A.8.15 |
@@ -87,6 +87,7 @@ These controls appear in the frameworks above but are not evaluated by `run_chec
 
 - **CIS 2.2** — Maintain current AWS account contact details (needs human judgment on "current/correct", not just "populated")
 - **CIS 2.21 (remainder)** — Resource policies don't allow unrestricted access via `Principal: *`: `resource_policy_no_public_principal` covers KMS, Secrets Manager, ECR and SNS; SQS queue and Lambda function policies still need a manual review
+- **CIS 4.8, 4.9** — S3 object-level logging for write and read events, through CloudTrail data events (`aws cloudtrail get-event-selectors`). `s3_bucket_logging_enabled` checks server access logging, a different mechanism, so it doesn't evaluate these
 - **CIS 5.2, 5.3, 5.5, 5.10** — CloudWatch metric-filter/alarm monitoring controls (require chained metric filter → alarm → confirmed SNS subscription checks; deferred to a future version)
 - **CIS 6.6** — VPC peering route table least-access (inherently architectural/judgment-based)
 - **CIS 6.8** — VPC Endpoints used for AWS service access (architectural; no automated Prowler-equivalent check exists yet either)
