@@ -38,7 +38,7 @@ This role incorporates the following AWS Managed permissions to allow access to 
 - `arn:aws:iam::aws:policy/SecurityAudit`
 - `arn:aws:iam::aws:policy/job-function/ViewOnlyAccess`
 
-It also grants a supplemental inline read-only policy (`SupplementalReadOnlyAccess`) covering services not fully captured by the managed policies above: notifications, IAM Access Analyzer, Service Discovery, GuardDuty/Macie/Shield/WAFv2/ECR describe-level access, CloudTrail, `sts:GetCallerIdentity`, AWS Organizations/root-access context, CodeStar-family services, account/billing/cost visibility, and AI service usage auditing (Bedrock, Bedrock AgentCore, Q Business, Q Developer/CodeWhisperer).
+It also grants a supplemental inline read-only policy (`SupplementalReadOnlyAccess`) covering services not fully captured by the managed policies above: notifications, IAM Access Analyzer, Service Discovery, GuardDuty/Macie/Shield/WAFv2/ECR describe-level access, CloudTrail, `sts:GetCallerIdentity`, AWS Organizations/root-access context, AWS developer tools (CodeArtifact, CodeBuild, CodeCommit, CodeDeploy, CodePipeline, CodeConnections, and CodeStar connections and notifications), account/billing/cost visibility, and AI service usage auditing (Bedrock, Bedrock AgentCore, Q Business, Q Developer/CodeWhisperer).
 
 `sts:GetCallerIdentity` was added (`STSCallerIdentity` Sid, template version 3.1) to support the [`skill/`](../skill/SKILL.md) audit skill, whose collector script calls it first to verify the assumed role and resolve the account ID before collecting anything else — neither `SecurityAudit` nor `job-function/ViewOnlyAccess` covers this action.
 
@@ -61,7 +61,7 @@ The rest of `AWSManagementConsoleBasicUserAccess` is deliberately not granted, a
 
 A `ServiceAvailability` Sid (template version 3.5) grants `ssm:GetParametersByPath` on AWS's public parameters under `/aws/service/global-infrastructure/` only. The collector reads from them which regions offer each regional service it checks, so it doesn't query a service where AWS doesn't offer it or report the service missing there. The resource ARN has no account ID, so the statement can't read any parameter stored in the audited account. With a role older than 3.5, the collector uses the region data bundled with its pinned boto3 version instead, and records that in the snapshot.
 
-Template version 3.5 also drops `codestar:List*` from the `CodeStar` Sid: AWS discontinued CodeStar in 2024, and IAM no longer recognizes the `codestar:` prefix. `codestar-connections:` and `codestar-notifications:` are still granted.
+Template version 3.5 also drops `codestar:List*` from the developer tools statement: AWS discontinued CodeStar in 2024, and IAM no longer recognizes the `codestar:` prefix. `codestar-connections:` and `codestar-notifications:` are still granted. Template version 3.6 renames that statement's Sid from `CodeStar` to `DeveloperTools`, since it covers AWS's developer tools generally; its permissions are unchanged.
 
 ### Trust policy (security-audit-role)
 

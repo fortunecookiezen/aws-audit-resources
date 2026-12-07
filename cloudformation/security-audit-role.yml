@@ -4,7 +4,7 @@ Description: >
   Grants access to the ViewOnlyAccess and SecurityAudit managed job functions in the target account. Deploy only in a single region.
   Last updated at 2026-12-06 by phillips.james@gmail.com'
 Metadata:
-  Version: "3.5"
+  Version: "3.6"
 Parameters:
   Contact:
     Type: String
@@ -260,7 +260,7 @@ Resources:
                 - codestar-connections:List*
                 - codestar-notifications:List*
                 Resource: "*"
-                Sid: CodeStar
+                Sid: DeveloperTools
               - Effect: Allow
                 Action:
                 - account:GetAccountInformation

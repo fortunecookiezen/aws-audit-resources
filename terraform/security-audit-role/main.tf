@@ -218,7 +218,7 @@ data "aws_iam_policy_document" "supplemental_read_only" {
   }
 
   statement {
-    sid = "CodeStar"
+    sid = "DeveloperTools"
     actions = [
       "codeartifact:Describe*",
       "codeartifact:GetDomainPermissionsPolicy",

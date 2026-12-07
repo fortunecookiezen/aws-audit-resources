@@ -88,7 +88,7 @@ which governs how data is allowed to move and be removed from the environment.
 - No bucket ACLs or bucket policies granting `*`/`AllUsers`/`AuthenticatedUsers` access
 - Default encryption enabled (SSE-S3 or SSE-KMS) on all buckets holding sensitive data
 - Bucket policy denies `aws:SecureTransport: false` (enforces TLS in transit)
-- S3 server access logging or CloudTrail S3 data events enabled for sensitive buckets
+- S3 server access logging enabled for buckets holding sensitive data (`s3_bucket_logging_enabled` checks this). CloudTrail S3 data events also record object-level access and are acceptable evidence too, but the skill doesn't check them automatically: review a trail's event selectors by hand (CIS 4.8 and 4.9 in the catalog's manual checks)
 - Versioning and (for critical buckets) MFA Delete enabled to prevent unauthorized removal
 - Cross-account/cross-region replication and lifecycle rules reviewed for unintended data movement
 
