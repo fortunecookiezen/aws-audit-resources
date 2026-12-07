@@ -185,7 +185,24 @@ Audits run from a release tag, and each engagement records the tag it used. Afte
 ./tag_release.sh 0.1.0    # creates and pushes v0.1.0
 ```
 
-The script refuses to run with uncommitted or untracked files, or if the tag already exists, and tags the newest commit on `origin/main`. Bump the minor version for any change that can change a finding (checks, the collector, the exceptions logic) and for fields added to the snapshot or findings files, the major version for a change that makes earlier snapshot or findings files unreadable or changes what an existing field means, and the patch version for documentation and report-layout changes.
+The script refuses to run with uncommitted or untracked files, or if the tag already exists, and tags the newest commit on `origin/main`.
+
+### Choosing the version
+
+The version tells auditors whether findings from the new release compare with earlier ones, and whether anything they deployed is affected.
+
+| Change | Version |
+|---|---|
+| Earlier snapshot or findings files can't be read, or an existing field changes meaning | major |
+| A finding can change: checks, the collector, the exceptions logic | minor |
+| Fields added to the snapshot or findings files, even if no pass or fail result changes | minor |
+| A framework citation in `CHECKS_META` changes, even if no pass or fail result changes | minor |
+| The audit role gains or loses a permission (the release notes say what to redeploy) | minor |
+| A template or module you could deploy is removed | minor |
+| An audit role Sid is renamed with no change to its permissions | patch |
+| Documentation, reference links, report layout | patch |
+
+When a release has more than one kind of change, use the highest. The release notes start by naming the version type and the reason, and say whether findings from the previous release are directly comparable.
 
 ## Security scanning
 
