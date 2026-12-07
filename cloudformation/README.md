@@ -1,8 +1,8 @@
-# Cloudformation Templates for security and audit functions in an AWS Account
+# CloudFormation template for the security audit role
 
 ## Role assumption flow
 
-Both roles below are deployed into a target/member account and assumed cross-account by a human who has already authenticated through the organization's IAM Identity Center (SSO) in a centralized principal account. The trust policy on each role restricts who can assume it (a specific SSO permission set/role ARN pattern, plus an optional MFA condition that must stay off for IAM Identity Center users) rather than trusting the whole principal account.
+The audit role is deployed into a target/member account and assumed cross-account by a human who has already authenticated through the organization's IAM Identity Center (SSO) in a centralized principal account. Its trust policy restricts who can assume it (a specific SSO permission set/role ARN pattern, plus an optional MFA condition that must stay off for IAM Identity Center users) rather than trusting the whole principal account.
 
 ```mermaid
 flowchart LR
@@ -16,17 +16,11 @@ flowchart LR
 
     subgraph target["Target / member account"]
         auditrole["CrossAccountSecurityAuditRole<br/>security-audit-role.yml<br/>Read-only: SecurityAudit, ViewOnlyAccess,<br/>Inspector2, SecurityHub, billing + AI audit"]
-        supportrole["CrossAccountSecuritySupportRole<br/>security-support-role.yml<br/>Read-only + AWS Support cases<br/>+ scoped IR containment"]
         resources["Account resources<br/>EC2, IAM, S3, GuardDuty, Security Hub, ..."]
-        admin["Account administrator (SME)<br/>for anything beyond containment"]
     end
 
     permset -->|"3. sts:AssumeRole<br/>StringLike PrincipalArn"| auditrole
-    permset -->|"3. sts:AssumeRole<br/>StringLike PrincipalArn"| supportrole
     auditrole -->|"4. Read-only review"| resources
-    supportrole -->|"4. Investigate (read-only)"| resources
-    supportrole -->|"5. Contain: quarantine IAM,<br/>isolate EC2, lock down S3,<br/>restore logging, update findings,<br/>throttle Lambda"| resources
-    supportrole -.->|"6. Escalate beyond containment scope"| admin
 ```
 
 ## security-audit-role.yml
@@ -99,57 +93,9 @@ Once this works end to end, redeploy (or add a second stack) with `PrincipalAcco
 - The legacy `aws-portal:View*` billing action was replaced with the current fine-grained `account`/`billing`/`ce`/`consolidatedbilling`/`cur`/`freetier`/`invoicing`/`payments`/`tax` service actions.
 - The stack output is `SecurityAuditRoleArn` (previously the misleadingly named `RootAdminRoleArn`).
 
-## security-support-role.yml
-
-This role is for incident investigation and handling: broad read access, AWS Support case management, and a curated set of containment actions to stop active damage. It assumes an account administrator is available as a subject-matter expert for anything beyond first-response containment - it is deliberately not AdministratorAccess. This stack is intended to be deployed to support role assumption from a trusted or a centralized IAM account.
-
-- `arn:aws:iam::aws:policy/AmazonInspector2ReadOnlyAccess`
-- `arn:aws:iam::aws:policy/AWSSecurityHubReadOnlyAccess`
-- `arn:aws:iam::aws:policy/AWSSupportAccess`
-- `arn:aws:iam::aws:policy/ReadOnlyAccess`
-- `arn:aws:iam::aws:policy/SecurityAudit`
-
-### Trust policy (security-support-role)
-
-Same hardening as `security-audit-role.yml`: `TrustedPrincipalArnPattern` (required) scopes assumption to a specific SSO permission set/role, `RequireMFA` (default `"false"`) adds an MFA condition, and `MaxSessionDurationSeconds` (default `3600`) sets the role's `MaxSessionDuration`. See that section above for details.
-
-### Containment permissions (security-support-role, `IncidentResponseContainment` inline policy)
-
-Beyond read access and Support cases, the role can take these first-response containment actions:
-
-- **`IAMCredentialContainment`** — deactivate a compromised IAM user's access keys (`iam:UpdateAccessKey`) and console password (`iam:DeleteLoginProfile`), and tag the identity for tracking.
-- **`IAMQuarantineAttach`** — attach a quarantine policy to a compromised user or role. The `iam:PolicyARN` condition locks this to exactly one policy ARN (`IamQuarantinePolicyArn`, default the AWS-maintained `AWSCompromisedKeyQuarantineV3`) so the permission can't be used to attach `AdministratorAccess` or anything else — this is what stops the grant from being a privilege-escalation hole. `AWSCompromisedKeyQuarantineV3` denies privilege-escalation and abuse-enabling actions (attaching/creating policies, creating access keys, `PassRole`, `RunInstances`, `CreateBucket`, etc.); it doesn't revoke all access, since its purpose is containment for forensic review, not full lockout.
-- **`Ec2NetworkIsolation`** — swap a compromised instance's security groups, revoke SG rules, and take forensic snapshots/AMIs. Intentionally excludes `Authorize*SecurityGroup*` (would let the role open access, not just close it) and `StartInstances`/`StopInstances`/`TerminateInstances`/`RunInstances`.
-- **`S3ExposureLockdown`** — turn on Block Public Access and set a bucket ACL to private. Intentionally excludes `s3:PutBucketPolicy`, since bucket-policy writes can grant access just as easily as they can restrict it.
-- **`LoggingControlRestoration`** — restart CloudTrail logging/event selectors, a stopped Config recorder, or a disabled GuardDuty detector if an attacker turned off logging.
-- **`FindingWorkflowUpdates`** — update Security Hub/GuardDuty finding status, notes, and archival state for triage tracking.
-- **`LambdaSecretsContainment`** — throttle a suspicious Lambda function to zero concurrency, disable an event source mapping, and trigger Secrets Manager rotation for a compromised secret (does not reveal secret values).
-
-Deliberately **not** included, left to the account administrator: network-path blocking (VPC NACLs, WAFv2 web ACLs) and SSM Run Command/Session Manager access to instances — both are more powerful and higher-blast-radius than a first-responder role needs when an admin SME is available.
-
-## create_account_access_analyzer.yml
-
-Creates an IAM Access Analyzer (`Type: ORGANIZATION`) that reports resources shared outside the organization, and optionally an unused access analyzer.
-
-Prerequisites: trusted access for IAM Access Analyzer must be enabled in AWS Organizations, and the stack must be deployed in the organization's management account or the Access Analyzer delegated administrator account.
-
-Access Analyzer is regional. Deploy the stack in every region you use (for example with a StackSet) to get full external access coverage.
-
-### Unused access analyzer (paid, off by default)
-
-Set **`EnableUnusedAccessAnalyzer`** to `"true"` to also create an `ORGANIZATION_UNUSED_ACCESS` analyzer, which reports unused IAM roles, unused IAM user access keys and passwords, and unused permissions across every account in the organization. **`UnusedAccessAgeDays`** (default `90`, 1–365) sets how long something must go unused before it is reported.
-
-> [!WARNING]
-> The unused access analyzer is a paid feature, billed monthly per IAM role and IAM user analyzed across all member accounts, for each unused access analyzer you create. Estimate the cost with the [IAM Access Analyzer pricing page](https://aws.amazon.com/iam/access-analyzer/pricing/) before enabling it. IAM is global, so enable it in only one region: turning it on in every region where you deploy this stack multiplies the charge without adding findings.
-
 ## Using this role with the audit skill
 
 The [`skill/`](../skill/SKILL.md) directory at the repo root is a Claude skill that runs an AWS account security audit (against CIS, Well-Architected, SOC 2, or ISO/IEC 27001) using the role deployed by this template as its live-data access path. See `skill/SKILL.md` Step 2 for the full assume-role-and-collect workflow.
-
-## Other templates
-
-- **`assume-role.yml`** — creates an IAM group whose members can `sts:AssumeRole` into the role ARNs passed in `TargetAccountRoleARNs`. The default (`arn:aws:iam::123456789012:role/ROLE_NAME`) is a placeholder; override it with your real role ARNs.
-- **`EnableAWSConfig.yml`** — enables AWS Config with an encrypted S3 delivery bucket. The bucket is retained if the stack is deleted or the bucket is replaced, so recorded configuration history isn't lost.
 
 ## Validating templates
 

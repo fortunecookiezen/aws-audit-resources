@@ -5,7 +5,7 @@
 `setup.sh` sets up the bash and zsh prompts, installs `audit-report` (the
 helper that the copy-and-paste commands in
 [`../scripts/README.md`](../scripts/README.md) use to write markdown, text
-and JSON report files), Terraform, and iam-collect/iam-lens. CloudShell
+and JSON report files), and iam-collect/iam-lens. CloudShell
 keeps your home directory between sessions, so run it once; `~/bin/audit-report`
 stays installed and on your `PATH` in later sessions.
 
@@ -15,8 +15,7 @@ than adding to them. If either has changed since it last wrote them (your own
 edits, or a file from before you ran it), it first copies the old one to
 `~/.cloudshell-setup-backups/` as `bashrc.<UTC timestamp>` or
 `zshrc.<UTC timestamp>`, so nothing you had is lost; copy anything you want to
-keep back in. It skips Terraform if it's already installed (upgrade with
-`sudo yum -y update terraform`) and updates iam-collect and iam-lens in place.
+keep back in. It updates iam-collect and iam-lens in place.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/fortunecookiezen/aws-audit-resources/refs/heads/main/cloudshell/setup.sh | bash -
@@ -53,11 +52,6 @@ export PS1="[\u@\h \W]\e[1;32m\$(parse_git_branch)\e[0m \e[1;33m\$(get_aws_regio
 PATH=$PATH:$HOME/.local/bin:$HOME/bin
 
 export PATH
-
-# terraform tab completion
-if command -v terraform >/dev/null 2>&1; then
-    complete -C "$(command -v terraform)" terraform
-fi
 EOF
 
 for file in ~/.bashrc.d/*; do
@@ -136,9 +130,6 @@ assume_aws_role() {
 autoload -Uz compinit && compinit
 autoload bashcompinit && bashcompinit
 complete -C '/usr/local/bin/aws_completer' aws
-if (( $+commands[terraform] )); then
-    complete -o nospace -C "$commands[terraform]" terraform
-fi
 
 # who uses nano? what kind of children are we raising?
 export EDITOR=`which vi`
@@ -165,17 +156,6 @@ from a release tag instead of `main`, set `AUDIT_RESOURCES_REF`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/fortunecookiezen/aws-audit-resources/refs/heads/main/cloudshell/setup.sh | AUDIT_RESOURCES_REF=v0.5.11 bash -
-```
-
-### install terraform
-
-Terraform's tab completion is set up by the `.bashrc.d/bashrc` and `.zshrc`
-steps above, so `terraform -install-autocomplete` isn't needed.
-
-```bash
-sudo yum install -y yum-utils shadow-utils
-sudo yum-config-manager --add-repo https://rpm.releases.hashicorp.com/AmazonLinux/hashicorp.repo
-sudo yum -y install terraform
 ```
 
 ### install iam-collect and iam-lens

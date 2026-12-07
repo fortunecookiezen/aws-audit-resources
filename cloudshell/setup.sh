@@ -51,11 +51,6 @@ export PS1="[\u@\h \W]\e[1;32m\$(parse_git_branch)\e[0m \e[1;33m\$(get_aws_regio
 PATH=$PATH:$HOME/.local/bin:$HOME/bin
 
 export PATH
-
-# terraform tab completion
-if command -v terraform >/dev/null 2>&1; then
-    complete -C "$(command -v terraform)" terraform
-fi
 EOF
 )"
 write_config_file ~/.bashrc.d/bashrc "$bashrc_content"
@@ -128,9 +123,6 @@ assume_aws_role() {
 autoload -Uz compinit && compinit
 autoload bashcompinit && bashcompinit
 complete -C '/usr/local/bin/aws_completer' aws
-if (( $+commands[terraform] )); then
-    complete -o nospace -C "$commands[terraform]" terraform
-fi
 
 # actual prompt
 PROMPT='[%n@%m] %c %F{green}$(parse_git_branch)%f %F{214}$(get_region)%f $ '
@@ -166,18 +158,6 @@ install_audit_report() {
     echo "Installed ~/bin/audit-report"
 }
 install_audit_report
-
-# install terraform (tab completion is set up in the rc files above, so
-# `terraform -install-autocomplete` isn't needed: it fails when run twice)
-if command -v terraform >/dev/null 2>&1; then
-    echo "terraform is already installed ($(terraform version | head -1)); to upgrade: sudo yum -y update terraform"
-else
-    sudo yum install -y yum-utils shadow-utils
-    if [[ ! -f /etc/yum.repos.d/hashicorp.repo ]]; then
-        sudo yum-config-manager --add-repo https://rpm.releases.hashicorp.com/AmazonLinux/hashicorp.repo
-    fi
-    sudo yum -y install terraform
-fi
 
 # install (or update) iam-collect and iam-lens into ~/bin, whatever the
 # current directory
