@@ -24,10 +24,9 @@ Use the toolkit **alongside** the skill, not inside its collection path.
   exception the client claims, and looking up current AWS documentation.
   Signed as the read-only audit role, it can't change anything.
 - **The changes worth making came to about 4.5–7.5 days of work** (see
-  [Proposed changes](#proposed-changes)). Changes 1 to 3 are done; change 4,
-  about 2–4 days, remains. The gain is less time spent on
-  follow-up and more accurate checks, not faster collection. The estimates
-  for the remaining changes haven't been prototyped.
+  [Proposed changes](#proposed-changes)). All four are now done. The gain
+  is less time spent on follow-up and more accurate checks, not faster
+  collection.
 
 ## What the toolkit provides
 
@@ -72,11 +71,11 @@ through a small MCP client.
 | 1 | **Done in v0.5.14** ([#39](https://github.com/fortunecookiezen/aws-audit-resources/pull/39)). Step 2 option C now uses the AWS MCP Server alongside the collector, signed as the same audit-role session, and is no longer a way to build the snapshot. Step 3 is unchanged: option C says when to use the server during the audit. Original proposal: rewrite `SKILL.md` Step 2 option C (today a generic "if an AWS MCP connector is available") and Step 3 to name the toolkit, require the audit-role profile, and say that MCP output is working notes: anything that supports a finding or an exception is collected with the collector or a `skill/scripts/` evidence script. | ½ day | Claude takes one consistent read-only route for follow-up questions instead of improvising AWS CLI calls, and the session name ties each call to the auditor. | Optional |
 | 2 | **Done** in [`maintaining-check-mappings.md`](maintaining-check-mappings.md). The first run found nine out-of-date links and a renamed best practice (SEC05-BP02) in `well-architected-security.md`, now fixed. Searching by best-practice ID didn't work; reading the Security Pillar area pages, or searching by title, did. Original proposal: a maintainer step, in `references/` or a checklist in the developer docs, that uses `aws___search_documentation` to recheck `check-catalog.md` and the framework mappings when CIS or AWS services change. | 1 day | Fewer out-of-date mappings and check descriptions. The test query above found Security Hub's supported CIS versions in one call. | No (maintainers only) |
 | 3 | **Done.** The collector reads AWS's public SSM parameters (audit role template 3.5 adds `ssm:GetParametersByPath` on them) and falls back to the region data in the pinned boto3 where the role can't. It skips regions where AWS doesn't offer a service, records them as `not_offered`, and the report lists them under Regions. Original proposal: record per-region service availability in the collector, so detection checks don't report a service as missing in a region that doesn't offer it. Use AWS's public SSM parameters (`/aws/service/global-infrastructure/regions/<region>/services/`) through boto3, not the MCP tool, which the collector can't call and which is slower. | 1–2 days | Fewer false findings in newer regions, and the result stays repeatable. | No |
-| 4 | Compare `run_checks.py` results with Security Hub CSPM's CIS findings, where the client has the CIS standard turned on: a collector field for Security Hub findings, read through boto3, plus a report section listing where the two disagree. | 2–4 days | A second opinion that catches checks that miss problems or flag non-problems. **Limited:** the skill's CIS checks map to CIS v7.0.0, while Security Hub supports at most v5.0.0, so this needs a mapping between the two CIS versions and covers only controls both versions share. | No |
+| 4 | **Done.** Matched by Security Hub control ID rather than CIS number, so it needs no mapping between CIS versions and works with any enabled standard (CIS or AWS Foundational Security Best Practices): 46 of the 50 checks have a counterpart, in `skill/scripts/securityhub_map.py`. The collector reads Security Hub's findings for those controls; `run_checks.py` compares them and the report shows the differences in an appendix, without changing any finding. Original proposal: compare `run_checks.py` results with Security Hub CSPM's CIS findings, where the client has the CIS standard turned on: a collector field for Security Hub findings, read through boto3, plus a report section listing where the two disagree. | 2–4 days | A second opinion that catches checks that miss problems or flag non-problems. **Limited:** the skill's CIS checks map to CIS v7.0.0, while Security Hub supports at most v5.0.0, so this needs a mapping between the two CIS versions and covers only controls both versions share. | No |
 
-**Remaining: about 2–4 days** (originally 4.5–7.5; changes 1 to 3 are
-done). Changes 3 and 4 came out of this assessment but are better built
-without the toolkit.
+**All four changes are done** (originally estimated at 4.5–7.5 days).
+Changes 3 and 4 came out of this assessment but were built without the
+toolkit.
 
 Multi-account follow-up needs no code. List each audited account's
 audit-role profile in the proxy's `--profile` option or in

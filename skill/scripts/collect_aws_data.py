@@ -49,7 +49,9 @@ Output schema (top level):
       "account_contacts": { ... },
       "organization": { ... },
       "guardduty": {"regions": [{"region", "detectors": [{"detector_id", "status"}]}]},
-      "securityhub": {"regions": [{"region", "enabled", "standards": [...]}]},
+      "securityhub": {"regions": [{"region", "enabled", "standards": [...],
+                      "control_findings": [{"id", "control_id", "status", "workflow", "resource_id",
+                                            "resource_type", "region", "updated_at"}]}]},
       "inspector": {"regions": [{"region", "account_status", "ec2", "ecr", "lambda"}]},
       "access_analyzer": {"regions": [{"region", "analyzers": [{"name", "type", "status"}]}]},
       "config": {"regions": [{"region", "recorders": [{"name", "all_supported", "recording", ...}]}]},
@@ -111,6 +113,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 
+from securityhub_map import ALL_CONTROL_IDS
 from tool_version import tool_version, version_problem
 
 try:
@@ -899,7 +902,43 @@ def collect_guardduty(session, regions):
     return out
 
 
-def collect_securityhub(session, regions):
+def _securityhub_control_findings(sh, region, account_id):
+    """This account's active Security Hub CSPM findings for the controls in
+    securityhub_map, from any enabled standard, or None if a call failed.
+    With cross-region aggregation, the home region also returns linked
+    regions' findings; run_checks.py removes the duplicates by finding id."""
+    found = []
+    for i in range(0, len(ALL_CONTROL_IDS), 20):   # at most 20 values per filter field
+        filters = {
+            "AwsAccountId": [{"Value": account_id, "Comparison": "EQUALS"}],
+            "RecordState": [{"Value": "ACTIVE", "Comparison": "EQUALS"}],
+            # Only Security Hub's own control findings carry a security
+            # control ID, so there's no ProductName filter to depend on the
+            # product's name.
+            "ComplianceSecurityControlId": [{"Value": c, "Comparison": "EQUALS"}
+                                            for c in ALL_CONTROL_IDS[i:i + 20]],
+        }
+        page = _try(lambda: _paginate(sh, "get_findings", "Findings", Filters=filters, MaxResults=100),
+                    default=None, label=f"get_findings({region})", region=region)
+        if page is None:
+            return None
+        for f in page:
+            compliance = f.get("Compliance") or {}
+            resource = next(iter(f.get("Resources") or []), {})
+            found.append({
+                "id": f.get("Id"),
+                "control_id": compliance.get("SecurityControlId"),
+                "status": compliance.get("Status"),
+                "workflow": (f.get("Workflow") or {}).get("Status"),
+                "resource_id": resource.get("Id"),
+                "resource_type": resource.get("Type"),
+                "region": f.get("Region") or region,
+                "updated_at": f.get("UpdatedAt"),
+            })
+    return found
+
+
+def collect_securityhub(session, regions, account_id):
     out = {"regions": []}
     for region in regions:
         sh = session.client("securityhub", region_name=region)
@@ -913,6 +952,9 @@ def collect_securityhub(session, regions):
                              default=[], label=f"get_enabled_standards({region})", region=region)
             entry["standards"] = [{"arn": s.get("StandardsArn"), "status": s.get("StandardsStatus")}
                                   for s in standards]
+            # None: the call failed (and is in collection_errors), so this
+            # region can't be compared.
+            entry["control_findings"] = _securityhub_control_findings(sh, region, account_id)
         out["regions"].append(entry)
     return out
 
@@ -1522,7 +1564,7 @@ def main():
     # where AWS doesn't offer the service (see collect_service_availability).
     for section, label, collect in (
         ("guardduty", "GuardDuty", lambda rs: collect_guardduty(session, rs)),
-        ("securityhub", "Security Hub", lambda rs: collect_securityhub(session, rs)),
+        ("securityhub", "Security Hub", lambda rs: collect_securityhub(session, rs, account_id)),
         ("inspector", "Inspector", lambda rs: collect_inspector(session, rs, account_id)),
         ("access_analyzer", "IAM Access Analyzer", lambda rs: collect_access_analyzer(session, rs)),
         ("config", "AWS Config", lambda rs: collect_config(session, rs)),

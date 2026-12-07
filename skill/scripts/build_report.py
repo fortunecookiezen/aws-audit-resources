@@ -1542,6 +1542,67 @@ def previous_tracker(args, out_dir, tracker_path):
     return max(candidates, key=os.path.getmtime) if candidates else None
 
 
+SH_RESOURCES_SHOWN = 5
+
+
+def _resource_list(resources):
+    shown = ", ".join(resources[:SH_RESOURCES_SHOWN])
+    more = len(resources) - SH_RESOURCES_SHOWN
+    return shown + (f" and {more} more" if more > 0 else "")
+
+
+def build_securityhub_appendix(doc, ctx):
+    """Each check next to Security Hub CSPM's result for the same controls
+    (run_checks.compare_with_securityhub). Informational only."""
+    comparison = ctx["summary"].get("securityhub_comparison")
+    if comparison is None:   # findings from before the comparison existed
+        return
+    doc.add_heading("Appendix: Comparison with Security Hub CSPM", level=1)
+    if not comparison["available"]:
+        doc.add_paragraph(f"No comparison was made. {comparison['reason']}")
+        return
+    rows = comparison["rows"]
+    doc.add_paragraph(
+        "AWS Security Hub CSPM runs its own automated checks. For each check in this audit that has a Security "
+        "Hub control testing the same thing, the table compares the two results in the regions compared ("
+        f"{', '.join(comparison['regions'])}). The comparison is informational: it doesn't change any finding or "
+        "the audit result. Security Hub's results come from its last evaluation, which may be older than this "
+        "audit's data, and a finding suppressed in Security Hub counts as not failing there."
+    )
+    if comparison.get("regions_failed"):
+        add_bullet(doc, f"Security Hub findings couldn't be read in {', '.join(comparison['regions_failed'])}; "
+                   "those regions aren't compared.", bold_prefix="Warning: ")
+    agree = [r for r in rows if r["outcome"] == "agree"]
+    differ = [r for r in rows if r["outcome"] in ("security_hub_only", "audit_only")]
+    unevaluated = [r for r in rows if r["outcome"] == "not_evaluated"]
+    doc.add_paragraph(f"{len(rows)} check(s) compared: {len(agree)} agree, {len(differ)} differ, and "
+                      f"{len(unevaluated)} have no Security Hub result.")
+    if differ:
+        table_rows = []
+        for r in differ:
+            audit, sh = r["audit"], r["security_hub"]
+            failing = sh["failed_resources"] if r["outcome"] == "security_hub_only" else audit["failed_resources"]
+            note = ("Fails in Security Hub only: " if r["outcome"] == "security_hub_only"
+                    else "Fails in this audit only: ") + _resource_list(failing) + "."
+            if r.get("scope_note"):
+                note += " " + r["scope_note"]
+            table_rows.append((
+                CHECKS_META.get(r["check_id"], {}).get("title", r["check_id"]),
+                ", ".join(r["controls"]),
+                f"{audit['failed']} failed, {audit['passed']} passed",
+                f"{sh['failed']} failed, {sh['passed']} passed"
+                + (f", {sh['suppressed']} suppressed" if sh["suppressed"] else ""),
+                note,
+            ))
+        add_table(doc, ["Check", "Security Hub controls", "This audit", "Security Hub", "Difference"],
+                  table_rows, [1.6, 0.9, 0.9, 1.0, 2.1], font_size=8)
+    if unevaluated:
+        doc.add_paragraph(
+            "No Security Hub result (the control isn't enabled in any enabled standard, or has no findings yet): "
+            + ", ".join(f"{r['check_id']} ({', '.join(r['controls'])})" for r in unevaluated) + "."
+        )
+
+
 def build_region_resources_appendix(doc, ctx):
     """Appendix listing every resource outside the operating regions - the
     full detail behind resources_outside_operating_regions, whose evidence
@@ -1634,6 +1695,7 @@ def build(args):
     build_management_evidence(doc, ctx, number)
     build_region_resources_appendix(doc, ctx)
     build_appendix(doc, ctx)
+    build_securityhub_appendix(doc, ctx)
 
     out_path = os.path.join(out_dir, output_filename(summary.get("account_id"), framework, args.label, ctx["status"]))
     doc.save(out_path)
